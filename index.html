@@ -14,7 +14,7 @@
     --panel:#f7f8fa; --head:#42469A;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);overflow:auto;
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:auto;
     font-family:"HarmonyOS Sans SC","HarmonyOS Sans","Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Tahoma,"PingFang SC",Arial,sans-serif}
   #app{display:flex;flex-direction:column;height:100%;min-width:720px;min-height:520px}
   header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--brand-grad);color:#fff}
@@ -299,13 +299,32 @@ function drawScene(progress){
   const {pos,A6ALIAS}=sceneModel();
   const a6=pos[A6ALIAS]||{x:505,y:210};
 
-  // 分区：空中 / 地面 / 系统侧
-  el("rect",{x:0,y:0,width:W,height:330,fill:"#F5F8FD"},svg);
-  el("rect",{x:0,y:330,width:W,height:H-330,fill:"#F1EFEC"},svg);
-  el("line",{x1:0,y1:330,x2:W,y2:330,stroke:"#D6D2CB","stroke-width":1.5,"stroke-dasharray":"8 6"},svg);
-  text(svg,14,24,"空中",11.5,"#7d8794","start","700");
-  text(svg,14,H-16,"地面",11.5,"#7d8794","start","700");
-  text(svg,W-14,24,"系统侧",11.5,"#7d8794","end","700");
+  // 分区：空中（天空）/ 地面（停机坪）
+  const defs=el("defs",{},svg);
+  const sky=el("linearGradient",{id:"skyGrad",x1:0,y1:0,x2:0,y2:1},defs);
+  el("stop",{offset:"0%","stop-color":"#DCEBFA"},sky);
+  el("stop",{offset:"100%","stop-color":"#EFF6FD"},sky);
+  const grd=el("linearGradient",{id:"grdGrad",x1:0,y1:0,x2:0,y2:1},defs);
+  el("stop",{offset:"0%","stop-color":"#E9E4D9"},grd);
+  el("stop",{offset:"100%","stop-color":"#DCD5C6"},grd);
+  el("rect",{x:0,y:0,width:W,height:330,fill:"url(#skyGrad)"},svg);
+  el("rect",{x:0,y:330,width:W,height:H-330,fill:"url(#grdGrad)"},svg);
+  // 云
+  const cloud=(cx,cy,sc)=>{ const c=el("g",{opacity:0.85},svg);
+    el("ellipse",{cx:cx,cy:cy,rx:34*sc,ry:14*sc,fill:"#FFFFFF"},c);
+    el("ellipse",{cx:cx-22*sc,cy:cy+4*sc,rx:20*sc,ry:10*sc,fill:"#FFFFFF"},c);
+    el("ellipse",{cx:cx+24*sc,cy:cy+5*sc,rx:22*sc,ry:11*sc,fill:"#FFFFFF"},c); };
+  cloud(150,90,1.1); cloud(700,140,0.9); cloud(360,60,0.7);
+  // 地平线与停机坪
+  el("line",{x1:0,y1:330,x2:W,y2:330,stroke:"#B9AE97","stroke-width":2},svg);
+  el("rect",{x:0,y:352,width:W,height:96,fill:"#D6CFC0",opacity:0.55},svg);
+  el("line",{x1:0,y1:352,x2:W,y2:352,stroke:"#C8BFA9","stroke-width":1.2,"stroke-dasharray":"10 8"},svg);
+  // 分区标注
+  const chip=(x,y,txt,up)=>{ el("rect",{x:x,y:y,width:txt.length*13+18,height:22,rx:11,fill:up?"#C9DDF5":"#CFC6B2",opacity:0.9},svg);
+    text(svg,x+9+txt.length*6.5,y+15.5,txt,11.5,up?"#25456B":"#5B5342","middle","700"); };
+  chip(12,12,"空中",true);
+  chip(12,H-34,"地面",false);
+  text(svg,W-14,24,"云端与外部系统",11,"#7d8794","end","700");
 
   // GAC-A6 整体框（遥控站 + 链路 + 航空器）
   const gx=445, gy=100, gw=160, gh=350;
@@ -340,9 +359,14 @@ function drawScene(progress){
   const inA6 = st&&st.kind==="msg"&&(isA6(st.frm)||isA6(st.to));
   el("rect",{x:ac.x-46,y:ac.y-26,width:92,height:52,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
   icon(svg,"air",ac.x,ac.y+2,0.8);
+  el("ellipse",{cx:ac.x,cy:392,rx:34,ry:7,fill:"#00000012"},svg);
   text(svg,ac.x,ac.y-34,"航空器",10.5,"#42469A","middle","700");
-  el("rect",{x:gs.x-46,y:gs.y-24,width:92,height:48,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
-  icon(svg,"system",gs.x,gs.y+2,0.75);
+  el("rect",{x:gs.x-48,y:gs.y-26,width:96,height:50,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
+  // 天线塔
+  el("path",{d:`M ${gs.x} ${gs.y-4} l -10 16 M ${gs.x} ${gs.y-4} l 10 16 M ${gs.x} ${gs.y-2} v 14`,stroke:"#42469A","stroke-width":1.8,fill:"none"},svg);
+  el("circle",{cx:gs.x,cy:gs.y-7,r:3.2,fill:"#42469A"},svg);
+  el("path",{d:`M ${gs.x-9} ${gs.y-13} a 12 12 0 0 1 18 0`,stroke:"#8C93C9","stroke-width":1.2,fill:"none"},svg);
+  el("path",{d:`M ${gs.x-14} ${gs.y-18} a 19 19 0 0 1 28 0`,stroke:"#B9BEE0","stroke-width":1.1,fill:"none"},svg);
   text(svg,gs.x,gs.y+34,"遥控站",10.5,"#42469A","middle","700");
 
   // 数据包
