@@ -492,6 +492,7 @@ function loadUC(code){
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
+  const pk0=document.getElementById("picker"); if(pk0) pk0.style.display="";
   if(S.steps.length){ S.i=0; }
   refresh();
 }
@@ -525,6 +526,7 @@ function loadFromSource(mermaid, title, code){
   document.getElementById("play").textContent="▶ 播放";
   const tt=title||"当前记录";
   document.getElementById("title").textContent=(code && tt.indexOf(code)<0) ? (code+" "+tt) : tt;
+  const pk=document.getElementById("picker"); if(pk) pk.style.display="none";
   const badge=document.getElementById("srcBadge");
   if(badge){ badge.textContent="记录「时序图源码」"; badge.className="rec"; }
   refresh();
@@ -619,6 +621,7 @@ async function initBase(){
         document.getElementById("seq").innerHTML="";
         const svg2=document.getElementById("scene"); svg2.innerHTML="";
         const b=document.getElementById("srcBadge"); if(b){ b.textContent="该记录暂无时序图源码"; b.className=""; }
+        const pk2=document.getElementById("picker"); if(pk2) pk2.style.display="none";
         document.getElementById("title").textContent="请在记录中填写「时序图源码」";
         document.getElementById("steplabel").textContent="0 / 0";
         document.getElementById("seek").max="1"; document.getElementById("seek").value="1";
