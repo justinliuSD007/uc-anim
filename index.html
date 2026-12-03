@@ -548,6 +548,33 @@ async function initBase(){
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
   const stepParam = parseInt(q.get("step")||"0",10);
   if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
+
+  // 左侧时序图：滚轮上下滚动
+  const leftPane=document.getElementById("left");
+  leftPane.addEventListener("wheel",(e)=>{
+    const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+    const maxOff=Math.max(0,S.steps.length-rowsVisible);
+    if(maxOff<=0) return;
+    e.preventDefault();
+    const cur=(S.off===null||S.off===undefined)?Math.max(0,S.i-(rowsVisible-1)):S.off;
+    S.off=Math.max(0,Math.min(maxOff,cur+(e.deltaY>0?1:-1)));
+    drawSeq();
+  },{passive:false});
+  // 触屏拖动
+  let touchY=null;
+  leftPane.addEventListener("touchstart",(e)=>{ touchY=e.touches[0].clientY; },{passive:true});
+  leftPane.addEventListener("touchmove",(e)=>{
+    if(touchY===null) return;
+    const dy=touchY-e.touches[0].clientY;
+    if(Math.abs(dy)<18) return;
+    const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+    const maxOff=Math.max(0,S.steps.length-rowsVisible);
+    const cur=(S.off===null||S.off===undefined)?Math.max(0,S.i-(rowsVisible-1)):S.off;
+    S.off=Math.max(0,Math.min(maxOff,cur+(dy>0?1:-1)));
+    touchY=e.touches[0].clientY;
+    drawSeq();
+  },{passive:true});
+
   initBase();
 })();
 </script>
