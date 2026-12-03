@@ -394,7 +394,11 @@ async function initBase(){
   document.getElementById("prev").onclick=()=>{ pause(); if(S.i>0){S.i--; refresh();} };
   document.getElementById("next").onclick=()=>{ pause(); if(S.i<S.steps.length-1){S.i++; refresh();} };
   document.getElementById("restart").onclick=()=>{ pause(); S.i=0; refresh(); };
-  loadUC(DATA.ucs[0].uc);
+  // 优先按 URL 参数定位 UC：?uc=UC-06
+  const q = new URLSearchParams(location.search);
+  const want = (q.get("uc")||"").toUpperCase();
+  const hit = DATA.ucs.find(u=>u.uc===want);
+  if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
   initBase();
 })();
 </script>
