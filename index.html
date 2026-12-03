@@ -35,6 +35,8 @@
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
 
+  #diagStrip{padding:3px 12px;font-size:11.5px;color:#6b7280;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #diagStrip.warn{color:#9B2C2C;background:#FDECEA}
   #tabs{display:none;gap:6px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line)}
   #tabs button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#5a6473;border-radius:16px;padding:5px 14px;font-size:13px}
   #tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
@@ -96,6 +98,7 @@
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
+  <div id="diagStrip">未进入插件模式</div>
   <div id="tabs">
     <button id="tabSeq" class="on">时序图</button>
     <button id="tabScene">场景动画</button>
@@ -656,6 +659,10 @@ function loadUC(code){
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
+  const ds=document.getElementById("diagStrip");
+  if(ds && S.diag && !(S.diag.found)){ ds.className="warn";
+    ds.textContent="SDK 已连上但未取到源码 ｜ 表 "+(S.diag.tableId||"-")+" ｜ 记录 "+(S.diag.recordId||"未取到")+" ｜ 尝试 "+(S.diag.tries||[]).join(" ; ");
+    ds.title=ds.textContent; }
   const pk0=document.getElementById("picker"); if(pk0) pk0.style.display="";
   if(S.steps.length){ S.i=0; }
   refresh();
@@ -755,9 +762,21 @@ async function initBase(){
     // 记录里的时序图源码字段（名字含“时序图源码”或“mermaid”）
     const srcField = fields.find(f=>/时序图源码|时序图|mermaid/i.test(f.name));
     const titleField = fields.find(f=>/场景用例名称|用例名称|名称/.test(f.name));
+    const ridTries=[];
     const currentRecordId = async ()=>{
-      try{ const sel=await base.getSelection(); if(sel&&sel.recordId) return sel.recordId; }catch(e){}
-      try{ if(typeof table.getActiveRecordId==="function") return await table.getActiveRecordId(); }catch(e){}
+      // 1) 选中单元格/记录
+      try{ const sel=await base.getSelection(); ridTries.push("getSelection:"+(sel&&sel.recordId?sel.recordId:"空"));
+        if(sel&&sel.recordId) return sel.recordId; }catch(e){ ridTries.push("getSelection:异常"); }
+      // 2) bridge 上下文
+      try{ const b=bitable.bridge; if(b&&typeof b.getContext==="function"){
+        const ctx=await b.getContext(); ridTries.push("bridge.context:"+JSON.stringify(ctx).slice(0,60));
+        if(ctx&&ctx.recordId) return ctx.recordId; } else ridTries.push("bridge:无getContext"); }catch(e){ ridTries.push("bridge:异常"); }
+      // 3) URL 参数
+      try{ const qq=new URLSearchParams(location.search);
+        const r=qq.get("recordId")||qq.get("record_id")||qq.get("rid");
+        ridTries.push("url:"+(r||"空")); if(r) return r; }catch(e){}
+      // 4) 表对象上的当前记录（若存在）
+      try{ if(typeof table.getActiveRecordId==="function"){ const r=await table.getActiveRecordId(); ridTries.push("table.getActiveRecordId:"+(r||"空")); if(r) return r; } }catch(e){}
       return null;
     };
     const asText = v=>{
@@ -794,8 +813,15 @@ async function initBase(){
       }
       return false;
     };
+    const setStrip=(txt,warn)=>{
+      const el2=document.getElementById("diagStrip");
+      if(!el2) return;
+      el2.textContent=txt;
+      el2.className=warn?"warn":"";
+      el2.title=txt;
+    };
     const sync = async ()=>{
-      if(await fromRecordSource()) return;
+      if(await fromRecordSource()){ setStrip("SDK ok ｜ 记录 "+(diag.recordId||"-")+" ｜ 源码字段「"+(diag.found||"-")+"」"); return; }
       const rid=await currentRecordId();
       if(rid && srcField){
         // 该记录没有可用的时序图源码：清空画面并提示，避免误以为是别的 UC
@@ -810,6 +836,7 @@ async function initBase(){
         return;
       }
       const code = (await fromSelection()) || (await fromActiveRecord());
+      setStrip("SDK ok ｜ 表 "+table.id+" ｜ 记录 "+(diag.recordId||"未取到")+" ｜ 源码字段 "+(diag.found||"未找到")+" ｜ "+(ridTries.join(" ; ")||"无尝试")+" ｜ 字段数 "+fields.length, true);
       if(code) applyUC(code);
     };
     try{ base.onSelectionChange(()=>{ sync(); }); }catch(e){}
