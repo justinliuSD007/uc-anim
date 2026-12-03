@@ -29,19 +29,37 @@
   #left{flex:1 1 54%;min-width:0;border-bottom:1px solid var(--line);position:relative;background:#fff}
   #right{flex:1 1 46%;min-width:0;background:var(--panel);position:relative}
   svg{display:block;width:100%;height:100%}
-  footer{display:flex;align-items:center;gap:14px;padding:10px 16px;background:#f5f6f8;border-top:1px solid var(--line);min-height:64px}
-  .tag{font-weight:700;font-size:15px}
+  footer{display:flex;align-items:center;gap:8px;padding:4px 12px;background:#fafbfc;border-top:1px solid var(--line);min-height:28px}
+  .tag{font-weight:700;font-size:12px}
   .tag.ACT{color:var(--act)} .tag.IF{color:var(--if)}
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
 
-  #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
-  #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:34px;height:30px;font-size:13px;padding:0 10px}
+  #diagStrip{padding:3px 12px;font-size:11.5px;color:#6b7280;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #diagStrip.warn{color:#9B2C2C;background:#FDECEA}
+  #tabs{display:none;gap:6px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line)}
+  #tabs button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#5a6473;border-radius:16px;padding:5px 14px;font-size:13px}
+  #tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  @media (max-width:900px){
+    #tabs{display:flex}
+    #right{display:none}
+    #app.show-scene #left{display:none}
+    #app.show-scene #right{display:flex}
+    #layout{display:none}
+    header{padding:6px 10px}
+    header b{font-size:13px}
+  }
+  #lint{display:none;padding:8px 14px;font-size:12.5px;border-bottom:1px solid var(--line);background:#FFF8E6;color:#7a5b00}
+  #lint.err{background:#FDECEA;color:#9B2C2C}
+  #lint b{font-weight:700}
+  #lint ul{margin:4px 0 0 18px;padding:0}
+  #lint li{margin:2px 0}
+  #lint .more{cursor:pointer;text-decoration:underline}
+  #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:nowrap;gap:8px;padding:6px 10px;background:#fff;border-top:1px solid var(--line)}
+  #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:30px;height:28px;font-size:12.5px;padding:0 8px}
   #controls button:hover{border-color:var(--brand);color:var(--brand)}
   #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:84px}
-  #speeds{display:flex;gap:4px;margin-left:4px}
-  #speeds .spd{min-width:40px;font-size:12px;color:#5a6473}
-  #speeds .spd.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  #speed{height:30px;border:1px solid #d6d9e0;border-radius:6px;background:#fff;color:#2d3748;font-size:12.5px;padding:0 4px}
   #seek{flex:1;height:6px;-webkit-appearance:none;appearance:none;background:#e6e9ef;border-radius:3px;outline:none;min-width:120px}
   #seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--brand2);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
   #steplabel{font-size:12px;color:var(--muted);min-width:64px;text-align:right}
@@ -76,8 +94,16 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
+    <span id="ver" style="font-size:11px;color:#ffffffaa">v2026-12-03.4</span>
+    <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
+  <div id="diagStrip">当前为独立预览（不在多维表格中），使用内置 36 个 UC 快照</div>
+  <div id="tabs">
+    <button id="tabSeq" class="on">时序图</button>
+    <button id="tabScene">场景动画</button>
+  </div>
+  <div id="lint"></div>
   <main>
     <div id="left"><svg id="seq" viewBox="0 0 780 720" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div id="right"><svg id="scene" viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet"></svg></div>
@@ -87,13 +113,10 @@
     <button id="prev" title="上一步">◀</button>
     <button id="play" class="primary">▶ 播放</button>
     <button id="next" title="下一步">▶</button>
-    <div id="speeds">
-      <button class="spd" data-s="1">1X</button>
-      <button class="spd" data-s="2">2X</button>
-      <button class="spd" data-s="4">4X</button>
-      <button class="spd" data-s="8">8X</button>
-      <button class="spd" data-s="16">16X</button>
-    </div>
+    <select id="speed" title="播放倍速">
+      <option value="1">1X</option><option value="2">2X</option>
+      <option value="4">4X</option><option value="8">8X</option><option value="16">16X</option>
+    </select>
     <input id="seek" type="range" min="1" max="1" value="1" step="1" />
     <span id="steplabel">1 / 1</span>
     <button id="layout" title="切换分屏/动画全屏">⛶ 动画全屏</button>
@@ -114,6 +137,7 @@ const STEP_MS = 1300;
 /* ---------- mermaid 解析 ---------- */
 function parse(mermaid){
   const parts=[], steps=[], blocks=[]; const stack=[]; const boxes=[];
+  const unknown=[];
   let curBox=null, num=0;
   for(const raw of mermaid.split("\n")){
     const s=raw.trim();
@@ -127,13 +151,15 @@ function parse(mermaid){
       const pt={alias:m[2],name:m[3].trim()};
       parts.push(pt); if(curBox) curBox.members.push(m[2]); continue;
     }
-    if(m=s.match(/^(alt|opt|loop|par)\s*(.*)$/)){
-      const guard=m[2].trim()||"";
-      stack.push({type:m[1],guard,start:steps.length});
-      steps.push({kind:"block",type:m[1],guard,id:stack.length}); continue;
+    if(m=s.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/)){
+      const type=m[1];
+      let guard=m[2].trim();
+      if(type==="rect"){ guard="rect"; }
+      stack.push({type,guard,start:steps.length});
+      steps.push({kind:"block",type,guard,id:stack.length}); continue;
     }
-    if(m=s.match(/^else\s*(.*)$/)){
-      steps.push({kind:"else",guard:m[1].trim()||"",id:stack.length}); continue;
+    if(m=s.match(/^(else|and)\b\s*(.*)$/)){
+      steps.push({kind:"else",guard:m[2].trim()||"",id:stack.length}); continue;
     }
     if(s==="end"){
       if(stack.length){
@@ -143,8 +169,13 @@ function parse(mermaid){
       } else if(curBox){ curBox=null; }
       continue;
     }
+    if(/^(activate|deactivate|title|autonumber)\b/.test(s)) continue;
+    if(/^links?\b/.test(s)) continue;
     if(m=s.match(/^Note\s+over\s+([^:]+):\s*(.+)$/)){
       steps.push({kind:"note",over:m[1].trim(),text:m[2].trim()}); continue;
+    }
+    if(m=s.match(/^Note\s+(left of|right of)\s+(\w+)\s*:\s*(.+)$/)){
+      steps.push({kind:"note",over:m[2],text:m[3].trim()}); continue;
     }
     if(m=s.match(/^(\w+)\s*(-->>|->>|-x|--x)\s*(\w+)\s*:\s*(.+)$/)){
       let label=m[4].trim(), code=null;
@@ -154,8 +185,9 @@ function parse(mermaid){
       steps.push({kind:"msg",frm:m[1],to:m[3],dashed:m[2].indexOf("--")===0,text:label,code,num});
       continue;
     }
+    unknown.push(s);
   }
-  return {parts,steps,boxes,blocks};
+  return {parts,steps,boxes,blocks,unknown};
 }
 function findCode(code){
   if(!code) return null;
@@ -182,12 +214,15 @@ const SYSTEM=["机队服务站","高域云服务器","维护升级终端","局�
 function sceneModel(){
   const pos={}; let g=0, s=0, sy=0;
   const A6ALIAS=(S.parts.find(p=>p.name==="GAC-A6")||{}).alias||"A6";
+  const groundAt=i=>({x:86+(i%6)*118,y:612-Math.floor(i/6)*74,t:"person"});
+  const seatAt=i=>({x:96+(i%4)*140,y:466-Math.floor(i/4)*66,t:"person"});
+  const sysAt=i=>({x:790-Math.floor(i/4)*112,y:432+(i%4)*84,t:"system"});
   S.parts.forEach(p=>{
     if(p.name==="GAC-A6"){ pos[p.alias]={x:520,y:165,t:"air",alias:p.alias}; return; }
-    if(GROUND.includes(p.name)){ pos[p.alias]={x:90+g++*112,y:600,t:"person"}; return; }
-    if(SEAT.includes(p.name)){ pos[p.alias]={x:90+s++*115,y:470,t:"person"}; return; }
-    if(SYSTEM.includes(p.name)){ pos[p.alias]={x:790,y:440+sy++*86,t:"system"}; return; }
-    pos[p.alias]={x:86+g++*116,y:606,t:"person"};
+    if(GROUND.includes(p.name)){ pos[p.alias]=groundAt(g++); return; }
+    if(SEAT.includes(p.name)){ pos[p.alias]=seatAt(s++); return; }
+    if(SYSTEM.includes(p.name)){ pos[p.alias]=sysAt(sy++); return; }
+    pos[p.alias]=groundAt(g++);
   });
   return {pos,A6ALIAS};
 }
@@ -300,6 +335,26 @@ function drawSeq(){
   }
 }
 
+/* ---------- 行为分类配色 ---------- */
+function actColor(t){
+  if(/判定|决策|确定|选择|确认|决定/.test(t)) return "#6A3FA0";
+  if(/记录|登记|存档|归档|写入|更新|生成|编制/.test(t)) return "#0F766E";
+  if(/检查|核对|校验|验证|自检|检测|识别|监控/.test(t)) return "#1450A0";
+  if(/执行|启动|建立|完成|处置|调整|恢复|释放|解除/.test(t)) return "#2E7D32";
+  return "#5A6473";
+}
+
+/* ---------- 分支上下文 ---------- */
+function branchContext(i){
+  const bs=(S.blocks||[]).filter(b=>i>=b.start && i<=b.end);
+  if(!bs.length) return null;
+  const b=bs[bs.length-1];
+  let elseIdx=null;
+  for(let k=b.start;k<=i;k++){ if(S.steps[k]&&S.steps[k].kind==="else") elseIdx=k; }
+  const inElse=elseIdx!==null;
+  return {type:b.type, guard:inElse?S.steps[elseIdx].guard:b.guard, inElse};
+}
+
 /* ---------- 渲染：场景 ---------- */
 const NS2="http://www.w3.org/2000/svg";
 function drawScene(progress){
@@ -378,6 +433,21 @@ function drawScene(progress){
   el("path",{d:`M ${gs.x-14} ${gs.y-18} a 19 19 0 0 1 28 0`,stroke:"#B9BEE0","stroke-width":1.1,fill:"none"},svg);
   text(svg,gs.x,gs.y+34,"遥控站",10.5,"#42469A","middle","700");
 
+  // ACT 动作气泡（自消息＝某主体执行的行为）
+  if(st && st.kind==="msg" && st.frm===st.to){
+    const host = isA6(st.frm) ? ac : pos[st.frm];
+    if(host){
+      const txt=(st.text||"").slice(0,16);
+      const col=actColor(txt);
+      const bw=Math.max(88,txt.length*13+22), bh=28;
+      const bx=Math.min(W-12-bw, Math.max(12, host.x-bw/2));
+      const by=host.y-(st.frm===A6ALIAS?96:74);
+      el("path",{d:"M "+(host.x-6)+" "+(by+bh)+" L "+(host.x+6)+" "+(by+bh)+" L "+host.x+" "+(by+bh+9)+" Z",fill:col,opacity:0.9},svg);
+      el("rect",{x:bx,y:by,width:bw,height:bh,rx:14,fill:"#fff",stroke:col,"stroke-width":2},svg);
+      el("circle",{cx:bx+13,cy:by+bh/2,r:4.5,fill:col},svg);
+      text(svg,bx+24,by+18,txt,12.5,col,"start","700");
+    }
+  }
   // 数据包
   if(st&&st.kind==="msg"){
     const from=pos[st.frm], to=pos[st.to];
@@ -413,12 +483,30 @@ function drawScene(progress){
   }
   function aliasName(a){ const p=S.parts.find(x=>x.alias===a); return p?p.name:a; }
 
-  // 分镜蒙层
-  if(st&&(st.kind==="block")){
-    const opt=st.type==="opt";
-    el("rect",{x:0,y:0,width:W,height:H,fill:opt?"#42469A":"#A33B57",opacity:0.06},svg);
-    el("rect",{x:30,y:H-58,width:W-60,height:40,rx:20,fill:"#fff",stroke:opt?"#42469A":"#A33B57"},svg);
-    text(svg,W/2,H-33,`分镜｜${st.type} ${st.guard}`,13,opt?"#42469A":"#A33B57","middle","700");
+  // 分镜层
+  const bc=branchContext(S.i);
+  if(bc){
+    const col = bc.type==="loop" ? "#2E7D32"
+              : bc.type==="opt" ? "#5B63B8"
+              : (bc.inElse ? "#42469A" : "#A33B57");
+    const dash = bc.type==="opt" ? "6 8" : "9 7";
+    el("rect",{x:10,y:34,width:W-20,height:H-96,rx:10,fill:col,opacity:0.04},svg);
+    el("rect",{x:10,y:34,width:W-20,height:H-96,rx:10,fill:"none",stroke:col,
+      "stroke-width":bc.type==="opt"?1.6:2.2,"stroke-dasharray":dash},svg);
+    const label=(bc.inElse?"else  ":"")+`${bc.type}  ${bc.guard}`;
+    const lw=Math.min(W-70,label.length*12.5+22);
+    el("rect",{x:22,y:22,width:lw,height:26,rx:13,fill:"#fff",stroke:col,"stroke-width":1.6},svg);
+    el("circle",{cx:36,cy:35,r:5,fill:col},svg);
+    text(svg,48,40,label.slice(0,26),12,col,"start","700");
+    if(bc.type==="loop"){
+      el("path",{d:`M ${W-46} 26 a 12 12 0 1 1 -6 10`,fill:"none",stroke:col,"stroke-width":2},svg);
+      el("polygon",{points:`${W-52},26 ${W-44},30 ${W-54},34`,fill:col},svg);
+      text(svg,W-64,28,"第 1 次",10.5,col,"end","700");
+    }
+    if(bc.inElse && st && st.kind==="else" && progress<0.55){
+      el("rect",{x:W-136,y:58,width:112,height:24,rx:12,fill:col,opacity:0.12},svg);
+      text(svg,W-80,75,"分支切换",11.5,col,"middle","700");
+    }
   }
 }
 /* ---------- 底部信息条 ---------- */
@@ -445,6 +533,83 @@ function updateFooter(){
   prog.textContent=`步骤 ${S.i+1} / ${S.steps.length}`;
 }
 
+/* ---------- mermaid 语法校验 ---------- */
+function validateMermaid(text){
+  const errs=[], warns=[];
+  if(!text||text.indexOf("sequenceDiagram")<0) return {errs:["缺少 sequenceDiagram 声明，无法解析"],warns:[]};
+  const stack=[]; const declared=new Set(); const used=new Set(); const codes={};
+  let inBox=0;
+  text.split("\n").forEach((raw,idx)=>{
+    const s=raw.trim(), ln=idx+1;
+    if(!s||s.startsWith("%%")||/^sequenceDiagram/.test(s)||/^autonumber/.test(s)) return;
+    if(/^box\b/.test(s)){ inBox++; return; }
+    if(s==="end"){
+      if(stack.length) stack.pop();
+      else if(inBox>0) inBox--;
+      else errs.push(`第 ${ln} 行：多余的 end`);
+      return;
+    }
+    let m;
+    if(m=s.match(/^(actor|participant)\s+(\w+)\s+as\s+(\S.*)$/)){ declared.add(m[2]); return; }
+    if(m=s.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/)){
+      if(m[1]!=="rect" && !m[2].trim()) warns.push(`第 ${ln} 行：${m[1]} 缺少条件描述`);
+      stack.push(m[1]); return;
+    }
+    if(m=s.match(/^(else|and)\b\s*(.*)$/)){
+      if(!stack.length) errs.push(`第 ${ln} 行：${m[1]} 不在分支块内`);
+      return;
+    }
+    if(/^Note\s+(over|left of|right of)\s+/.test(s)){
+      const who=s.replace(/^Note\s+(over|left of|right of)\s+/,"").split(":")[0].split(",");
+      who.forEach(a=>used.add(a.trim()));
+      return;
+    }
+    if(m=s.match(/^(\w+)\s*(-->>|->>|->|-->|-x|--x|-\)|--\))\s*(\w+)\s*:\s*(.*)$/)){
+      used.add(m[1]); used.add(m[3]);
+      if(!m[4].trim()) warns.push(`第 ${ln} 行：消息缺少文字`);
+      const cm=m[4].match(/[（(]([A-Z]{2,4}-\d{2}-\d{2})[）)]/);
+      if(cm){
+        const c=cm[1], nm=m[4].replace(/[（(][A-Z]{2,4}-\d{2}-\d{2}[）)]/,"").trim();
+        if(codes[c] && codes[c].name!==nm) errs.push(`第 ${ln} 行：编号 ${c} 重复使用且名称不同（第 ${codes[c].ln} 行为「${codes[c].name}」）`);
+        else if(!codes[c]) codes[c]={name:nm,ln};
+      }
+      return;
+    }
+    warns.push(`第 ${ln} 行：无法识别「${s.slice(0,28)}」`);
+  });
+  if(stack.length) errs.push(`有 ${stack.length} 个块缺少 end（${stack.join("、")}）`);
+  if(inBox>0) errs.push(`有 ${inBox} 个 box 缺少 end`);
+  if(declared.size){
+    [...used].forEach(a=>{ if(a && !declared.has(a)) warns.push(`参与方「${a}」未声明 actor/participant`); });
+  }
+  return {errs,warns};
+}
+function renderLint(){
+  const box=document.getElementById("lint");
+  if(!box) return;
+  const v=S.valid||{errs:[],warns:[]};
+  const all=[...v.errs.map(t=>["错误",t]),...v.warns.map(t=>["警告",t])];
+  if(!all.length){ box.style.display="none"; box.innerHTML=""; return; }
+  box.style.display="block";
+  box.className=v.errs.length?"err":"";
+  const head=v.errs.length?`源码校验未通过：${v.errs.length} 个错误`:`源码校验：${v.warns.length} 处提示`;
+  const items=all.slice(0,5).map(([k,t])=>`<li><b>${k}</b> ${t}</li>`).join("");
+  const more=all.length>5?`<li class="more" id="lintmore">还有 ${all.length-5} 条，点击展开</li>`:"";
+  box.innerHTML=`<b>${head}</b><ul>${items}${more}</ul>`;
+  const mo=document.getElementById("lintmore");
+  if(mo) mo.onclick=()=>{ box.innerHTML=`<b>${head}</b><ul>`+all.map(([k,t])=>`<li><b>${k}</b> ${t}</li>`).join("")+`</ul>`; };
+}
+
+/* ---------- 未识别写法提示 ---------- */
+function showUnknown(){
+  const badge=document.getElementById("srcBadge");
+  if(!badge) return;
+  const unk=S.unknown||[];
+  if(!unk.length){ badge.removeAttribute("title"); return; }
+  badge.textContent=(badge.textContent||"").replace(/\s*·\s*\d+ 行未识别/,"")+` · ${unk.length} 行未识别`;
+  badge.title="未识别写法（已跳过）：\n"+unk.slice(0,12).join("\n");
+}
+
 /* ---------- 播放控制 ---------- */
 let raf=null, stepStart=0;
 function tick(ts){
@@ -465,6 +630,8 @@ function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
 function refresh(){
   S.off=null;
+  renderLint();
+  showUnknown();
   sizeSeq();
   drawSeq(); drawScene(S.playing?0:1); updateFooter();
   const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
@@ -474,7 +641,7 @@ function refresh(){
 
 function loadObject(u){
   if(!u || !u.mermaid) return;
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${String(u.title||"").replace(/^UC-\d{2}\s*/,"")}`;
   if(S.steps.length){ S.i=0; }
@@ -488,10 +655,14 @@ window.addEventListener("message", (ev)=>{
 });
 function loadUC(code){
   const u=DATA.ucs.find(x=>x.uc===code)||DATA.ucs[0];
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
+  const ds=document.getElementById("diagStrip");
+  if(ds && S.diag && !(S.diag.found)){ ds.className="warn";
+    ds.textContent="SDK 已连上但未取到源码 ｜ 表 "+(S.diag.tableId||"-")+" ｜ 记录 "+(S.diag.recordId||"未取到")+" ｜ 尝试 "+(S.diag.tries||[]).join(" ; ");
+    ds.title=ds.textContent; }
   const pk0=document.getElementById("picker"); if(pk0) pk0.style.display="";
   if(S.steps.length){ S.i=0; }
   refresh();
@@ -521,7 +692,7 @@ function ucFromSource(mermaid, title, code){
 function loadFromSource(mermaid, title, code){
   const u=ucFromSource(mermaid, title, code);
   S.uc=u;
-  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=0; S.playing=false;
   document.getElementById("play").textContent="▶ 播放";
   const tt=title||"当前记录";
@@ -549,7 +720,7 @@ function applyUC(code){
 async function initBase(){
   let sdk=null;
   try{
-    sdk = await import("./vendor/base-sdk.mjs");
+    sdk = await import("./vendor/sdk/index.mjs");
   }catch(e){ return; }
   const { bitable } = sdk;
   const base = bitable.base;
@@ -591,29 +762,66 @@ async function initBase(){
     // 记录里的时序图源码字段（名字含“时序图源码”或“mermaid”）
     const srcField = fields.find(f=>/时序图源码|时序图|mermaid/i.test(f.name));
     const titleField = fields.find(f=>/场景用例名称|用例名称|名称/.test(f.name));
+    const ridTries=[];
     const currentRecordId = async ()=>{
-      try{ const sel=await base.getSelection(); if(sel&&sel.recordId) return sel.recordId; }catch(e){}
-      try{ if(typeof table.getActiveRecordId==="function") return await table.getActiveRecordId(); }catch(e){}
+      // 1) 选中单元格/记录
+      try{ const sel=await base.getSelection(); ridTries.push("getSelection:"+(sel&&sel.recordId?sel.recordId:"空"));
+        if(sel&&sel.recordId) return sel.recordId; }catch(e){ ridTries.push("getSelection:异常"); }
+      // 2) bridge 上下文
+      try{ const b=bitable.bridge; if(b&&typeof b.getContext==="function"){
+        const ctx=await b.getContext(); ridTries.push("bridge.context:"+JSON.stringify(ctx).slice(0,60));
+        if(ctx&&ctx.recordId) return ctx.recordId; } else ridTries.push("bridge:无getContext"); }catch(e){ ridTries.push("bridge:异常"); }
+      // 3) URL 参数
+      try{ const qq=new URLSearchParams(location.search);
+        const r=qq.get("recordId")||qq.get("record_id")||qq.get("rid");
+        ridTries.push("url:"+(r||"空")); if(r) return r; }catch(e){}
+      // 4) 表对象上的当前记录（若存在）
+      try{ if(typeof table.getActiveRecordId==="function"){ const r=await table.getActiveRecordId(); ridTries.push("table.getActiveRecordId:"+(r||"空")); if(r) return r; } }catch(e){}
       return null;
     };
+    const asText = v=>{
+      if(v==null) return "";
+      if(typeof v==="string") return v;
+      if(typeof v==="number"||typeof v==="boolean") return String(v);
+      if(Array.isArray(v)) return v.map(x=>asText(x)).join("");
+      if(typeof v==="object") return v.text||v.name||v.value||v.link||"";
+      return "";
+    };
+    const diag = { ok:true, tableId: table.id, fields: fields.map(f=>f.name), recordId:"", tries: [], found:"" };
+    S.diag = diag;
     const fromRecordSource = async ()=>{
-      if(!srcField) return false;
       const rid = await currentRecordId();
-      if(!rid) return false;
-      let text="";
-      try{ const v=await table.getCellValue(srcField.id, rid);
-        text = typeof v==="string" ? v : (Array.isArray(v) ? v.map(x=>x.text||"").join("") : (v&&v.text)||"");
-      }catch(e){ return false; }
-      if(!text || text.indexOf("sequenceDiagram")<0) return false;
-      let title="";
-      if(titleField){ try{ const t=await table.getCellValue(titleField.id, rid); title=typeof t==="string"?t:(Array.isArray(t)?t.map(x=>x.text||"").join(""):(t&&t.text)||""); }catch(e){} }
-      let code="";
-      for(const f of ucFields){ const c=matchUC(await readCell(f.id, rid)); if(c){ code=c; break; } }
-      loadFromSource(text, title, code);
-      return true;
+      diag.recordId = rid||"(空)";
+      if(!rid){ diag.tries.push("未取到当前记录"); return false; }
+      const ordered = srcField ? [srcField, ...fields.filter(f=>f.id!==srcField.id)] : fields;
+      for(const f of ordered){
+        let text="";
+        try{ text = asText(await table.getCellValue(f.id, rid)); }
+        catch(e){ diag.tries.push(f.name+": 读取失败 "+(e&&e.message)); continue; }
+        const has = text.indexOf("sequenceDiagram")>=0;
+        if(has || /时序图|源码|mermaid/i.test(f.name)){
+          diag.tries.push(f.name+": len="+text.length+(has?" ✓":" (无源码)"));
+        }
+        if(!has) continue;
+        diag.found = f.name;
+        let title="";
+        if(titleField){ try{ title=asText(await table.getCellValue(titleField.id, rid)); }catch(e){} }
+        let code="";
+        for(const cf of ucFields){ const c=matchUC(await readCell(cf.id, rid)); if(c){ code=c; break; } }
+        loadFromSource(text, title, code);
+        return true;
+      }
+      return false;
+    };
+    const setStrip=(txt,warn)=>{
+      const el2=document.getElementById("diagStrip");
+      if(!el2) return;
+      el2.textContent=txt;
+      el2.className=warn?"warn":"";
+      el2.title=txt;
     };
     const sync = async ()=>{
-      if(await fromRecordSource()) return;
+      if(await fromRecordSource()){ setStrip("SDK ok ｜ 记录 "+(diag.recordId||"-")+" ｜ 源码字段「"+(diag.found||"-")+"」"); return; }
       const rid=await currentRecordId();
       if(rid && srcField){
         // 该记录没有可用的时序图源码：清空画面并提示，避免误以为是别的 UC
@@ -628,6 +836,7 @@ async function initBase(){
         return;
       }
       const code = (await fromSelection()) || (await fromActiveRecord());
+      setStrip("SDK ok ｜ 表 "+table.id+" ｜ 记录 "+(diag.recordId||"未取到")+" ｜ 源码字段 "+(diag.found||"未找到")+" ｜ "+(ridTries.join(" ; ")||"无尝试")+" ｜ 字段数 "+fields.length, true);
       if(code) applyUC(code);
     };
     try{ base.onSelectionChange(()=>{ sync(); }); }catch(e){}
@@ -636,6 +845,15 @@ async function initBase(){
     await sync();
   }catch(e){
     console.debug("Base SDK 初始化失败，使用快照数据", e && e.message);
+    S.diag=null;
+    const ds0=document.getElementById("diagStrip");
+    if(ds0){
+      const inside = /feishu|larksuite/i.test(location.ancestorOrigins && location.ancestorOrigins[0] || document.referrer || "");
+      ds0.textContent = inside
+        ? "已在飞书内打开，但 SDK 未连上（"+((e&&e.message)||"未知错误")+"）"
+        : "当前为独立预览（不在多维表格中），使用内置 36 个 UC 快照；在记录详情页的插件标签中打开可按「时序图源码」渲染";
+      ds0.className = inside ? "warn" : "";
+    }
   }
 }
 /* ---------- 初始化 ---------- */
@@ -646,10 +864,8 @@ async function initBase(){
   document.getElementById("play").onclick=()=>S.playing?pause():play();
   const seek=document.getElementById("seek");
   if(seek) seek.oninput=()=>{ pause(); S.i=Math.max(0,Math.min(S.steps.length-1,Number(seek.value)-1)); refresh(); };
-  document.querySelectorAll(".spd").forEach(b=>{
-    b.onclick=()=>{ S.speed=Number(b.dataset.s); document.querySelectorAll(".spd").forEach(x=>x.classList.toggle("on",x===b)); };
-  });
-  const s1=document.querySelector('.spd[data-s="1"]'); if(s1) s1.classList.add("on");
+  const spdSel=document.getElementById("speed");
+  if(spdSel) spdSel.onchange=()=>{ S.speed=Number(spdSel.value); };
   document.getElementById("prev").onclick=()=>{ pause(); if(S.i>0){S.i--; refresh();} };
   document.getElementById("next").onclick=()=>{ pause(); if(S.i<S.steps.length-1){S.i++; refresh();} };
   document.getElementById("restart").onclick=()=>{ pause(); S.i=0; refresh(); };
@@ -658,11 +874,31 @@ async function initBase(){
   const want = (q.get("uc")||"").toUpperCase();
   const hit = DATA.ucs.find(u=>u.uc===want);
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
+  const sd=q.get("srcdata");
+  if(sd){ try{ loadFromSource(decodeURIComponent(escape(atob(sd.replace(/-/g,"+").replace(/_/g,"/")))), "调试源码", "调试"); }catch(e){ console.warn("srcdata 解码失败",e); } }
   if((q.get("src")||"")==="record"){ loadFromSource(S.uc.mermaid, S.uc.title, S.uc.uc); }
   if((q.get("layout")||"")==="anim"){ app.classList.add("anim-only"); layoutBtn.textContent="⛶ 恢复分屏"; }
   const stepParam = parseInt(q.get("step")||"0",10);
   if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
 
+  // 诊断面板
+  const diagBtn=document.getElementById("diagBtn");
+  if(diagBtn) diagBtn.onclick=()=>{
+    const b=document.getElementById("srcBadge");
+    const d=S.diag;
+    if(!d){ b.textContent="未进入插件模式（无 SDK 数据）"; b.title=""; return; }
+    b.textContent="诊断：见提示";
+    b.title = "表: "+d.tableId+"\n字段: "+(d.fields||[]).join(" / ")+"\n当前记录: "+d.recordId
+      +"\n命中字段: "+(d.found||"无")+"\n尝试:\n"+(d.tries||[]).join("\n");
+    alert("SDK 诊断\n\n表 ID: "+d.tableId+"\n字段（"+ (d.fields||[]).length +"）：\n"+(d.fields||[]).join("、")
+      +"\n\n当前记录: "+d.recordId+"\n命中字段: "+(d.found||"无")+"\n\n尝试记录:\n"+(d.tries||[]).join("\n"));
+  };
+  // 窄屏标签页
+  const tabSeq=document.getElementById("tabSeq"), tabScene=document.getElementById("tabScene");
+  if(tabSeq&&tabScene){
+    tabSeq.onclick=()=>{ app.classList.remove("show-scene"); tabSeq.classList.add("on"); tabScene.classList.remove("on"); sizeSeq(); drawSeq(); drawScene(1); };
+    tabScene.onclick=()=>{ app.classList.add("show-scene"); tabScene.classList.add("on"); tabSeq.classList.remove("on"); drawScene(S.playing?0:1); };
+  }
   // 分屏 / 动画全屏
   const layoutBtn=document.getElementById("layout");
   const app=document.getElementById("app");
