@@ -434,6 +434,8 @@ async function initBase(){
   const want = (q.get("uc")||"").toUpperCase();
   const hit = DATA.ucs.find(u=>u.uc===want);
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
+  const stepParam = parseInt(q.get("step")||"0",10);
+  if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
   initBase();
 })();
 </script>
