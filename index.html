@@ -98,7 +98,7 @@
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
-  <div id="diagStrip">未进入插件模式</div>
+  <div id="diagStrip">当前为独立预览（不在多维表格中），使用内置 36 个 UC 快照</div>
   <div id="tabs">
     <button id="tabSeq" class="on">时序图</button>
     <button id="tabScene">场景动画</button>
@@ -845,6 +845,15 @@ async function initBase(){
     await sync();
   }catch(e){
     console.debug("Base SDK 初始化失败，使用快照数据", e && e.message);
+    S.diag=null;
+    const ds0=document.getElementById("diagStrip");
+    if(ds0){
+      const inside = /feishu|larksuite/i.test(location.ancestorOrigins && location.ancestorOrigins[0] || document.referrer || "");
+      ds0.textContent = inside
+        ? "已在飞书内打开，但 SDK 未连上（"+((e&&e.message)||"未知错误")+"）"
+        : "当前为独立预览（不在多维表格中），使用内置 36 个 UC 快照；在记录详情页的插件标签中打开可按「时序图源码」渲染";
+      ds0.className = inside ? "warn" : "";
+    }
   }
 }
 /* ---------- 初始化 ---------- */
