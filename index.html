@@ -14,9 +14,9 @@
     --panel:#f7f8fa; --head:#42469A;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);overflow:auto;
     font-family:"HarmonyOS Sans SC","HarmonyOS Sans","Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Tahoma,"PingFang SC",Arial,sans-serif}
-  #app{display:flex;flex-direction:column;height:100%}
+  #app{display:flex;flex-direction:column;height:100%;min-width:720px;min-height:520px}
   header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--brand-grad);color:#fff}
   header b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   header select{max-width:280px;padding:4px 6px;border-radius:6px;border:1px solid #3a4a66;background:#22304a;color:#fff;font-size:13px}
@@ -33,7 +33,7 @@
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
 
-  #controls{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
+  #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
   #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:34px;height:30px;font-size:13px;padding:0 10px}
   #controls button:hover{border-color:var(--brand);color:var(--brand)}
   #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:84px}
@@ -47,7 +47,7 @@
   /* 宽屏：左右双栏 */
   @media (min-width: 901px){
     main{flex-direction:row}
-    #left{flex:1 1 55%;border-right:1px solid var(--line);border-bottom:none}
+    #left{min-height:300px;flex:1 1 55%;border-right:1px solid var(--line);border-bottom:none}
     #right{flex:1 1 45%}
   }
   /* 窄屏（侧边栏最小 410px） */
