@@ -395,12 +395,16 @@ function drawScene(progress){
   function fly(p1,p2,t){
     const mx=(p1.x+p2.x)/2, my=Math.min(p1.y,p2.y)-60;
     if(t<=0.02) return;
-    el("path",{d:`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`,fill:"none",stroke:"#C9CFDC","stroke-width":1.8,"stroke-dasharray":"4 4"},svg);
+    el("path",{d:`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`,fill:"none",
+      stroke: st.dashed ? "#9AA3C7" : "#42469A",
+      "stroke-width": st.dashed ? 2 : 2.8,
+      "stroke-dasharray": st.dashed ? "10 7" : "none",
+      "stroke-linecap":"round"},svg);
     const x=(1-t)*(1-t)*p1.x+2*(1-t)*t*mx+t*t*p2.x;
     const y=(1-t)*(1-t)*p1.y+2*(1-t)*t*my+t*t*p2.y;
-    el("circle",{cx:x,cy:y,r:9,fill:"#AB3E90",opacity:0.95},svg);
-    el("circle",{cx:x,cy:y,r:14,fill:"none",stroke:"#AB3E90","stroke-width":2,opacity:0.35},svg);
-    text(svg,x,y+3.5,"✉",9,"#fff","middle","700");
+    el("circle",{cx:x,cy:y,r:11,fill:"#AB3E90",opacity:0.96},svg);
+    el("circle",{cx:x,cy:y,r:18,fill:"none",stroke:"#AB3E90","stroke-width":2.4,opacity:0.3},svg);
+    text(svg,x,y+4,"✉",10,"#fff","middle","700");
   }
   function aliasName(a){ const p=S.parts.find(x=>x.alias===a); return p?p.name:a; }
 
