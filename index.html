@@ -21,6 +21,8 @@
   header b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   header select{max-width:280px;padding:4px 6px;border-radius:6px;border:1px solid #3a4a66;background:#22304a;color:#fff;font-size:13px}
   header .sp{flex:1}
+  #srcBadge{font-size:11px;padding:2px 8px;border-radius:10px;background:#ffffff22;border:1px solid #ffffff44;color:#fff}
+  #srcBadge.rec{background:#AB3E90;border-color:#AB3E90}
   header button{cursor:pointer;border:1px solid #3a4a66;background:#22304a;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;flex:0 0 auto}
   header button:hover{background:#2c3c5c}
   main{flex:1;display:flex;flex-direction:column;min-height:0}
@@ -73,6 +75,7 @@
   <header>
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
+    <span id="srcBadge">内置快照</span>
     <span class="sp"></span>
   </header>
   <main>
@@ -488,6 +491,7 @@ function loadUC(code){
   S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
+  const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
   if(S.steps.length){ S.i=0; }
   refresh();
 }
@@ -520,7 +524,8 @@ function loadFromSource(mermaid, title, code){
   S.i=0; S.playing=false;
   document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=(code?code+" ":"")+(title||"当前记录");
-  document.getElementById("title").setAttribute("data-source","record");
+  const badge=document.getElementById("srcBadge");
+  if(badge){ badge.textContent="记录「时序图源码」"; badge.className="rec"; }
   refresh();
   return u;
 }
@@ -606,6 +611,18 @@ async function initBase(){
     };
     const sync = async ()=>{
       if(await fromRecordSource()) return;
+      const rid=await currentRecordId();
+      if(rid && srcField){
+        // 该记录没有可用的时序图源码：清空画面并提示，避免误以为是别的 UC
+        S.steps=[]; S.parts=[]; S.i=0;
+        document.getElementById("seq").innerHTML="";
+        const svg2=document.getElementById("scene"); svg2.innerHTML="";
+        const b=document.getElementById("srcBadge"); if(b){ b.textContent="该记录暂无时序图源码"; b.className=""; }
+        document.getElementById("title").textContent="请在记录中填写「时序图源码」";
+        document.getElementById("steplabel").textContent="0 / 0";
+        document.getElementById("seek").max="1"; document.getElementById("seek").value="1";
+        return;
+      }
       const code = (await fromSelection()) || (await fromActiveRecord());
       if(code) applyUC(code);
     };
