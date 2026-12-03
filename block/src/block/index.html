@@ -14,13 +14,15 @@
     --panel:#f7f8fa; --head:#42469A;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:auto;
     font-family:"HarmonyOS Sans SC","HarmonyOS Sans","Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Tahoma,"PingFang SC",Arial,sans-serif}
-  #app{display:flex;flex-direction:column;height:100%}
+  #app{display:flex;flex-direction:column;height:100%;min-width:720px;min-height:520px}
   header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--brand-grad);color:#fff}
   header b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   header select{max-width:280px;padding:4px 6px;border-radius:6px;border:1px solid #3a4a66;background:#22304a;color:#fff;font-size:13px}
   header .sp{flex:1}
+  #srcBadge{font-size:11px;padding:2px 8px;border-radius:10px;background:#ffffff22;border:1px solid #ffffff44;color:#fff}
+  #srcBadge.rec{background:#AB3E90;border-color:#AB3E90}
   header button{cursor:pointer;border:1px solid #3a4a66;background:#22304a;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;flex:0 0 auto}
   header button:hover{background:#2c3c5c}
   main{flex:1;display:flex;flex-direction:column;min-height:0}
@@ -32,11 +34,25 @@
   .tag.ACT{color:var(--act)} .tag.IF{color:var(--if)}
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
+
+  #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
+  #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:34px;height:30px;font-size:13px;padding:0 10px}
+  #controls button:hover{border-color:var(--brand);color:var(--brand)}
+  #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:84px}
+  #speeds{display:flex;gap:4px;margin-left:4px}
+  #speeds .spd{min-width:40px;font-size:12px;color:#5a6473}
+  #speeds .spd.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  #seek{flex:1;height:6px;-webkit-appearance:none;appearance:none;background:#e6e9ef;border-radius:3px;outline:none;min-width:120px}
+  #seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--brand2);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+  #steplabel{font-size:12px;color:var(--muted);min-width:64px;text-align:right}
+  #layout{margin-left:6px}
+  #app.anim-only #left{display:none}
+  #app.anim-only #right{flex:1 1 100%}
   .bar{position:absolute;left:0;top:0;bottom:0;width:5px}
   /* 宽屏：左右双栏 */
   @media (min-width: 901px){
     main{flex-direction:row}
-    #left{flex:1 1 55%;border-right:1px solid var(--line);border-bottom:none}
+    #left{min-height:300px;flex:1 1 55%;border-right:1px solid var(--line);border-bottom:none}
     #right{flex:1 1 45%}
   }
   /* 窄屏（侧边栏最小 410px） */
@@ -59,16 +75,29 @@
   <header>
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
+    <span id="srcBadge">内置快照</span>
     <span class="sp"></span>
-    <button id="play">▶ 播放</button>
-    <button id="prev">◀ 上一步</button>
-    <button id="next">下一步 ▶</button>
-    <button id="restart">↺ 重播</button>
   </header>
   <main>
-    <div id="left"><svg id="seq" viewBox="0 0 1040 720" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div id="left"><svg id="seq" viewBox="0 0 780 720" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div id="right"><svg id="scene" viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet"></svg></div>
   </main>
+  <div id="controls">
+    <button id="restart" title="重播">↺</button>
+    <button id="prev" title="上一步">◀</button>
+    <button id="play" class="primary">▶ 播放</button>
+    <button id="next" title="下一步">▶</button>
+    <div id="speeds">
+      <button class="spd" data-s="1">1X</button>
+      <button class="spd" data-s="2">2X</button>
+      <button class="spd" data-s="4">4X</button>
+      <button class="spd" data-s="8">8X</button>
+      <button class="spd" data-s="16">16X</button>
+    </div>
+    <input id="seek" type="range" min="1" max="1" value="1" step="1" />
+    <span id="steplabel">1 / 1</span>
+    <button id="layout" title="切换分屏/动画全屏">⛶ 动画全屏</button>
+  </div>
   <footer>
     <div class="bar" id="bar"></div>
     <div class="tag" id="tag"></div>
@@ -139,7 +168,7 @@ function findCode(code){
 
 /* ---------- 参与方布局 ---------- */
 function layoutSeq(){
-  const n=S.parts.length, W=1040, L=70, R=970;
+  const n=S.parts.length, W=780, L=56, R=724;
   const slot=(R-L)/Math.max(n,1), xs={};
   S.parts.forEach((p,i)=>{ xs[p.alias]= L+slot*(i+0.5); });
   return {xs,W,L,R,slot};
@@ -189,73 +218,88 @@ function icon(p,kind,x,y,scale=1){
   return g;
 }
 
-/* ---------- 渲染：时序 ---------- */
-const BOX_TINTS=[["#EEF2FC","#B9C6E6"],["#F3F0FA","#C9BEE4"],["#EDF6F4","#AED4CC"],["#FDF3EC","#E5C4AC"]];
+﻿const BOX_TINTS=[["#EEF2FC","#B9C6E6"],["#F3F0FA","#C9BEE4"],["#EDF6F4","#AED4CC"],["#FDF3EC","#E5C4AC"]];
+let SEQ_TOP=112, SEQ_BOT=706; const ROW_H=46;
+function sizeSeq(){
+  const box=document.getElementById("left").getBoundingClientRect();
+  if(!box.width||!box.height) return;
+  const W=780;
+  const H=Math.round(W*box.height/box.width);
+  const svg=document.getElementById("seq");
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  SEQ_BOT=H-14;
+}
 function drawSeq(){
   const svg=document.getElementById("seq"); svg.innerHTML="";
-  const {xs,W}=layoutSeq();
-  const H=720, top=14, bot=700, rows=9, rowH=48, pad=26;
-
-  // 分区带
+  const {xs,W,slot}=layoutSeq();
+  const pad=26, now=S.i;
+  const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+  const maxOff=Math.max(0,S.steps.length-rowsVisible);
+  const autoOff=Math.max(0,now-(rowsVisible-1));
+  const offset=(S.off===null||S.off===undefined)?autoOff:Math.max(0,Math.min(maxOff,S.off));
   S.boxes.forEach((b,bi)=>{
     const mem=b.members.filter(a=>xs[a]!==undefined);
     if(!mem.length) return;
-    const x1=Math.min(...mem.map(a=>xs[a]))-46, x2=Math.max(...mem.map(a=>xs[a]))+46;
+    const x1=Math.max(4,Math.min(...mem.map(a=>xs[a]))-slot/2+4), x2=Math.min(W-4,Math.max(...mem.map(a=>xs[a]))+slot/2-4);
     const tint=BOX_TINTS[bi%BOX_TINTS.length];
-    el("rect",{x:x1,y:top,width:x2-x1,height:bot-top,rx:6,fill:tint[0],stroke:tint[1],"stroke-width":1},svg);
-    el("rect",{x:x1,y:top,width:x2-x1,height:26,rx:6,fill:tint[1],opacity:0.55},svg);
-    text(svg,(x1+x2)/2,top+18,b.label||"分组",11.5,"#3b4560","middle","700");
+    el("rect",{x:x1,y:10,width:x2-x1,height:SEQ_BOT+8,rx:6,fill:tint[0],stroke:tint[1],"stroke-width":1},svg);
+    el("rect",{x:x1,y:10,width:x2-x1,height:24,rx:6,fill:tint[1],opacity:0.55},svg);
+    text(svg,(x1+x2)/2,27,b.label||"分组",14,"#3b4560","middle","700");
   });
-
-  // 参与方与生命线
   S.parts.forEach(p=>{
-    const cx=xs[p.alias], w=Math.max(56,Math.min(132,p.name.length*11.5+20));
-    el("rect",{x:cx-w/2,y:top+34,width:w,height:32,rx:5,fill:"#fff",stroke:"#7c89a8","stroke-width":1.2},svg);
-    text(svg,cx,top+55,p.name,12,"#22304a","middle","700");
-    el("line",{x1:cx,y1:top+66,x2:cx,y2:bot-6,stroke:"#93a0b8","stroke-width":1.2,"stroke-dasharray":"5 5"},svg);
+    const cx=xs[p.alias], w=Math.max(58,Math.min(slot-8,150));
+    el("rect",{x:cx-w/2,y:40,width:w,height:38,rx:5,fill:"#fff",stroke:"#7c89a8","stroke-width":1.4},svg);
+    text(svg,cx,65,p.name,15,"#22304a","middle","700");
+    el("line",{x1:cx,y1:78,x2:cx,y2:SEQ_BOT+8,stroke:"#93a0b8","stroke-width":1.4,"stroke-dasharray":"6 6"},svg);
   });
-
-  const now=S.i;
-  const from=Math.max(0,now-rows+1);
-  const shown=S.steps.slice(from,now+1);
-  const baseY=bot-(shown.length-1)*rowH;
-
-  // alt/opt 框
+  const clipId="seqclip";
+  const defs=el("defs",{},svg);
+  const cp=el("clipPath",{id:clipId},defs);
+  el("rect",{x:0,y:SEQ_TOP,width:W,height:SEQ_BOT-SEQ_TOP+8},cp);
+  const g=el("g",{"clip-path":"url(#"+clipId+")"},svg);
+  const yOf=i=>SEQ_TOP+(i-offset)*ROW_H+ROW_H*0.55;
   (S.blocks||[]).forEach(b=>{
-    const svgTop=baseY+(Math.max(b.start,from)-from)*rowH-rowH/2;
-    const svgBot=baseY+(Math.min(b.end,now)-from)*rowH+rowH/2;
-    if(b.end<from||b.start>now) return;
+    const a=Math.max(b.start,offset), z=Math.min(b.end,now);
+    if(z<a) return;
     const c=b.type==="opt"?"#42469A":"#A33B57";
-    el("rect",{x:pad,y:svgTop,width:W-pad*2,height:Math.max(18,svgBot-svgTop),rx:3,fill:"none",stroke:c,"stroke-width":1.4},svg);
-    el("path",{d:`M ${pad} ${svgTop} h 74 v 16 h -74 z`,fill:c,opacity:0.12},svg);
-    text(svg,pad+6,svgTop+12,`${b.type}  ${b.guard}`.trim(),10.5,c,"start","700");
+    const y1=yOf(a)-ROW_H*0.5+4, y2=yOf(z)+ROW_H*0.5-4;
+    el("rect",{x:pad,y:y1,width:W-pad*2,height:Math.max(20,y2-y1),rx:3,fill:"none",stroke:c,"stroke-width":1.4},g);
+    el("rect",{x:pad,y:y1,width:86,height:15,rx:3,fill:c,opacity:0.14},g);
+    text(g,pad+6,y1+12,(b.type+"  "+b.guard).slice(0,20),12.5,c,"start","700");
   });
+  for(let i=offset;i<=now;i++){
+    const st=S.steps[i]; if(!st) continue;
+    const y=yOf(i), isNow=(i===now);
 
-  shown.forEach((st,k)=>{
-    const y=baseY+k*rowH, isNow=(from+k)===now;
-    if(isNow) el("rect",{x:pad+4,y:y-rowH/2+3,width:W-pad*2-8,height:rowH-6,rx:4,fill:"#F3F1FA",opacity:0.85},svg);
     const color=isNow?"#AB3E90":"#4b5563";
     if(st.kind==="msg"){
       const x1=xs[st.frm]??120, x2=xs[st.to]??W-120;
       if(x1===x2){
-        el("path",{d:`M ${x1} ${y} h 62 v 15 h -56`,fill:"none",stroke:color,"stroke-width":isNow?2.4:1.4},svg);
-        el("polygon",{points:`${x1},${y+15} ${x1+9},${y+9} ${x1+9},${y+21}`,fill:color},svg);
+        el("path",{d:"M "+x1+" "+y+" h 62 v 15 h -56",fill:"none",stroke:color,"stroke-width":isNow?2.4:1.4},g);
+        el("polygon",{points:x1+","+(y+15)+" "+(x1+9)+","+(y+9)+" "+(x1+9)+","+(y+21),fill:color},g);
       }else{
-        el("line",{x1,y1:y,x2,y2:y,stroke:color,"stroke-width":isNow?2.4:1.4,"stroke-dasharray":st.dashed?"7 5":""},svg);
+        el("line",{x1:x1,y1:y,x2:x2,y2:y,stroke:color,"stroke-width":isNow?2.4:1.4,"stroke-dasharray":st.dashed?"7 5":""},g);
         const dir=x2>x1?1:-1;
-        el("polygon",{points:`${x2},${y} ${x2-11*dir},${y-5} ${x2-11*dir},${y+5}`,fill:color},svg);
+        el("polygon",{points:x2+","+y+" "+(x2-11*dir)+","+(y-5)+" "+(x2-11*dir)+","+(y+5),fill:color},g);
       }
-      // 编号
-      const cx0=Math.min(x1,x2)+ (x1===x2?74:16);
-      el("circle",{cx:cx0-6,cy:y+13,r:7.5,fill:isNow?"#AB3E90":"#9aa3b2"},svg);
-      text(svg,cx0-6,y+16.5,String(st.num),8.5,"#fff","middle","700");
-      text(svg,cx0+6,y-7,(st.text||"")+(st.code?`（${st.code}）`:""),11.8,color,"start",isNow?"700":"400");
+      const cx0=Math.min(x1,x2)+(x1===x2?74:16);
+      el("circle",{cx:cx0-7,cy:y+15,r:9,fill:isNow?"#AB3E90":"#9aa3b2"},g);
+      text(g,cx0-7,y+19,String(st.num),10,"#fff","middle","700");
+      const lbl=(st.text||"")+(st.code?"（"+st.code+"）":"");
+      const est=lbl.length*14.2+12;
+      let tx=cx0+7;
+      if(tx+est>W-pad){ tx=Math.max(pad+6,W-pad-est-6); }
+      if(isNow){
+        el("rect",{x:tx-4,y:y-22,width:est,height:24,rx:5,fill:"#F6E8F3"},g);
+      }
+      text(g,tx,y-8,lbl,14,color,"start",isNow?"700":"400");
     }else if(st.kind==="note"){
-      el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},svg);
-      text(svg,pad+46,y+4,"Note  "+st.text,11.5,"#6b5a12","start","400");
+      el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},g);
+      text(g,pad+46,y+5,"Note  "+st.text,13.5,"#6b5a12","start","400");
     }
-  });
+  }
 }
+
 /* ---------- 渲染：场景 ---------- */
 const NS2="http://www.w3.org/2000/svg";
 function drawScene(progress){
@@ -264,13 +308,32 @@ function drawScene(progress){
   const {pos,A6ALIAS}=sceneModel();
   const a6=pos[A6ALIAS]||{x:505,y:210};
 
-  // 分区：空中 / 地面 / 系统侧
-  el("rect",{x:0,y:0,width:W,height:330,fill:"#F5F8FD"},svg);
-  el("rect",{x:0,y:330,width:W,height:H-330,fill:"#F1EFEC"},svg);
-  el("line",{x1:0,y1:330,x2:W,y2:330,stroke:"#D6D2CB","stroke-width":1.5,"stroke-dasharray":"8 6"},svg);
-  text(svg,14,24,"空中",11.5,"#7d8794","start","700");
-  text(svg,14,H-16,"地面",11.5,"#7d8794","start","700");
-  text(svg,W-14,24,"系统侧",11.5,"#7d8794","end","700");
+  // 分区：空中（天空）/ 地面（停机坪）
+  const defs=el("defs",{},svg);
+  const sky=el("linearGradient",{id:"skyGrad",x1:0,y1:0,x2:0,y2:1},defs);
+  el("stop",{offset:"0%","stop-color":"#DCEBFA"},sky);
+  el("stop",{offset:"100%","stop-color":"#EFF6FD"},sky);
+  const grd=el("linearGradient",{id:"grdGrad",x1:0,y1:0,x2:0,y2:1},defs);
+  el("stop",{offset:"0%","stop-color":"#E9E4D9"},grd);
+  el("stop",{offset:"100%","stop-color":"#DCD5C6"},grd);
+  el("rect",{x:0,y:0,width:W,height:330,fill:"url(#skyGrad)"},svg);
+  el("rect",{x:0,y:330,width:W,height:H-330,fill:"url(#grdGrad)"},svg);
+  // 云
+  const cloud=(cx,cy,sc)=>{ const c=el("g",{opacity:0.85},svg);
+    el("ellipse",{cx:cx,cy:cy,rx:34*sc,ry:14*sc,fill:"#FFFFFF"},c);
+    el("ellipse",{cx:cx-22*sc,cy:cy+4*sc,rx:20*sc,ry:10*sc,fill:"#FFFFFF"},c);
+    el("ellipse",{cx:cx+24*sc,cy:cy+5*sc,rx:22*sc,ry:11*sc,fill:"#FFFFFF"},c); };
+  cloud(150,90,1.1); cloud(700,140,0.9); cloud(360,60,0.7);
+  // 地平线与停机坪
+  el("line",{x1:0,y1:330,x2:W,y2:330,stroke:"#B9AE97","stroke-width":2},svg);
+  el("rect",{x:0,y:352,width:W,height:96,fill:"#D6CFC0",opacity:0.55},svg);
+  el("line",{x1:0,y1:352,x2:W,y2:352,stroke:"#C8BFA9","stroke-width":1.2,"stroke-dasharray":"10 8"},svg);
+  // 分区标注
+  const chip=(x,y,txt,up)=>{ el("rect",{x:x,y:y,width:txt.length*13+18,height:22,rx:11,fill:up?"#C9DDF5":"#CFC6B2",opacity:0.9},svg);
+    text(svg,x+9+txt.length*6.5,y+15.5,txt,11.5,up?"#25456B":"#5B5342","middle","700"); };
+  chip(12,12,"空中",true);
+  chip(12,H-34,"地面",false);
+  text(svg,W-14,24,"云端与外部系统",11,"#7d8794","end","700");
 
   // GAC-A6 整体框（遥控站 + 链路 + 航空器）
   const gx=445, gy=100, gw=160, gh=350;
@@ -305,9 +368,14 @@ function drawScene(progress){
   const inA6 = st&&st.kind==="msg"&&(isA6(st.frm)||isA6(st.to));
   el("rect",{x:ac.x-46,y:ac.y-26,width:92,height:52,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
   icon(svg,"air",ac.x,ac.y+2,0.8);
+  el("ellipse",{cx:ac.x,cy:392,rx:34,ry:7,fill:"#00000012"},svg);
   text(svg,ac.x,ac.y-34,"航空器",10.5,"#42469A","middle","700");
-  el("rect",{x:gs.x-46,y:gs.y-24,width:92,height:48,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
-  icon(svg,"system",gs.x,gs.y+2,0.75);
+  el("rect",{x:gs.x-48,y:gs.y-26,width:96,height:50,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
+  // 天线塔
+  el("path",{d:`M ${gs.x} ${gs.y-4} l -10 16 M ${gs.x} ${gs.y-4} l 10 16 M ${gs.x} ${gs.y-2} v 14`,stroke:"#42469A","stroke-width":1.8,fill:"none"},svg);
+  el("circle",{cx:gs.x,cy:gs.y-7,r:3.2,fill:"#42469A"},svg);
+  el("path",{d:`M ${gs.x-9} ${gs.y-13} a 12 12 0 0 1 18 0`,stroke:"#8C93C9","stroke-width":1.2,fill:"none"},svg);
+  el("path",{d:`M ${gs.x-14} ${gs.y-18} a 19 19 0 0 1 28 0`,stroke:"#B9BEE0","stroke-width":1.1,fill:"none"},svg);
   text(svg,gs.x,gs.y+34,"遥控站",10.5,"#42469A","middle","700");
 
   // 数据包
@@ -332,12 +400,16 @@ function drawScene(progress){
   function fly(p1,p2,t){
     const mx=(p1.x+p2.x)/2, my=Math.min(p1.y,p2.y)-60;
     if(t<=0.02) return;
-    el("path",{d:`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`,fill:"none",stroke:"#C9CFDC","stroke-width":1.8,"stroke-dasharray":"4 4"},svg);
+    el("path",{d:`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`,fill:"none",
+      stroke: st.dashed ? "#9AA3C7" : "#42469A",
+      "stroke-width": st.dashed ? 2 : 2.8,
+      "stroke-dasharray": st.dashed ? "10 7" : "none",
+      "stroke-linecap":"round"},svg);
     const x=(1-t)*(1-t)*p1.x+2*(1-t)*t*mx+t*t*p2.x;
     const y=(1-t)*(1-t)*p1.y+2*(1-t)*t*my+t*t*p2.y;
-    el("circle",{cx:x,cy:y,r:9,fill:"#AB3E90",opacity:0.95},svg);
-    el("circle",{cx:x,cy:y,r:14,fill:"none",stroke:"#AB3E90","stroke-width":2,opacity:0.35},svg);
-    text(svg,x,y+3.5,"✉",9,"#fff","middle","700");
+    el("circle",{cx:x,cy:y,r:11,fill:"#AB3E90",opacity:0.96},svg);
+    el("circle",{cx:x,cy:y,r:18,fill:"none",stroke:"#AB3E90","stroke-width":2.4,opacity:0.3},svg);
+    text(svg,x,y+4,"✉",10,"#fff","middle","700");
   }
   function aliasName(a){ const p=S.parts.find(x=>x.alias===a); return p?p.name:a; }
 
@@ -391,7 +463,14 @@ function play(){ if(S.i>=S.steps.length-1) S.i=-1; S.playing=true; stepStart=0;
   document.getElementById("play").textContent="❚❚ 暂停"; raf=requestAnimationFrame(tick); }
 function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
-function refresh(){ drawSeq(); drawScene(S.playing?0:1); updateFooter(); }
+function refresh(){
+  S.off=null;
+  sizeSeq();
+  drawSeq(); drawScene(S.playing?0:1); updateFooter();
+  const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
+  if(seek){ seek.max=String(Math.max(1,S.steps.length)); seek.value=String(S.i+1); }
+  if(lbl) lbl.textContent=`${S.i+1} / ${S.steps.length}`;
+}
 
 function loadObject(u){
   if(!u || !u.mermaid) return;
@@ -412,10 +491,47 @@ function loadUC(code){
   S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
+  const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
+  const pk0=document.getElementById("picker"); if(pk0) pk0.style.display="";
   if(S.steps.length){ S.i=0; }
   refresh();
 }
 
+
+/* ---------- 由时序图源码直接渲染 ---------- */
+function ucFromSource(mermaid, title, code){
+  const parsed=parse(mermaid);
+  const nameOf=a=>{ const q=parsed.parts.find(x=>x.alias===a); return q?q.name:a; };
+  const acts=[], ifs=[];
+  parsed.steps.forEach(st=>{
+    if(st.kind!=="msg"||!st.code) return;
+    if(st.code.indexOf("ACT")===0){
+      if(!acts.some(a=>a.code===st.code)) acts.push({code:st.code,name:st.text,subj:nameOf(st.frm)});
+    }else if(st.code.indexOf("IF")===0){
+      if(!ifs.some(f=>f.code===st.code)) ifs.push({code:st.code,msg:st.text,dir:nameOf(st.frm)+"→"+nameOf(st.to),type:st.dashed?"响应":"正常"});
+    }
+  });
+  return {
+    uc: code || "当前记录",
+    title: title || "当前记录",
+    fields: { "主执行者": nameOf((parsed.parts[0]||{}).alias||""), "相关方": parsed.parts.slice(1).map(p=>p.name).join("、") },
+    mermaid, acts, ifs, fromSource: true
+  };
+}
+function loadFromSource(mermaid, title, code){
+  const u=ucFromSource(mermaid, title, code);
+  S.uc=u;
+  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  S.i=0; S.playing=false;
+  document.getElementById("play").textContent="▶ 播放";
+  const tt=title||"当前记录";
+  document.getElementById("title").textContent=(code && tt.indexOf(code)<0) ? (code+" "+tt) : tt;
+  const pk=document.getElementById("picker"); if(pk) pk.style.display="none";
+  const badge=document.getElementById("srcBadge");
+  if(badge){ badge.textContent="记录「时序图源码」"; badge.className="rec"; }
+  refresh();
+  return u;
+}
 
 /* ---------- Base 插件联动（侧边栏 / 记录详情页均可） ---------- */
 function matchUC(text){
@@ -433,7 +549,7 @@ function applyUC(code){
 async function initBase(){
   let sdk=null;
   try{
-    sdk = await import("https://esm.sh/@lark-base-open/js-sdk@0.9.0");
+    sdk = await import("./vendor/base-sdk.mjs");
   }catch(e){ return; }
   const { bitable } = sdk;
   const base = bitable.base;
@@ -472,7 +588,45 @@ async function initBase(){
         return await byRecord(await table.getActiveRecordId());
       }catch(e){ return null; }
     };
+    // 记录里的时序图源码字段（名字含“时序图源码”或“mermaid”）
+    const srcField = fields.find(f=>/时序图源码|时序图|mermaid/i.test(f.name));
+    const titleField = fields.find(f=>/场景用例名称|用例名称|名称/.test(f.name));
+    const currentRecordId = async ()=>{
+      try{ const sel=await base.getSelection(); if(sel&&sel.recordId) return sel.recordId; }catch(e){}
+      try{ if(typeof table.getActiveRecordId==="function") return await table.getActiveRecordId(); }catch(e){}
+      return null;
+    };
+    const fromRecordSource = async ()=>{
+      if(!srcField) return false;
+      const rid = await currentRecordId();
+      if(!rid) return false;
+      let text="";
+      try{ const v=await table.getCellValue(srcField.id, rid);
+        text = typeof v==="string" ? v : (Array.isArray(v) ? v.map(x=>x.text||"").join("") : (v&&v.text)||"");
+      }catch(e){ return false; }
+      if(!text || text.indexOf("sequenceDiagram")<0) return false;
+      let title="";
+      if(titleField){ try{ const t=await table.getCellValue(titleField.id, rid); title=typeof t==="string"?t:(Array.isArray(t)?t.map(x=>x.text||"").join(""):(t&&t.text)||""); }catch(e){} }
+      let code="";
+      for(const f of ucFields){ const c=matchUC(await readCell(f.id, rid)); if(c){ code=c; break; } }
+      loadFromSource(text, title, code);
+      return true;
+    };
     const sync = async ()=>{
+      if(await fromRecordSource()) return;
+      const rid=await currentRecordId();
+      if(rid && srcField){
+        // 该记录没有可用的时序图源码：清空画面并提示，避免误以为是别的 UC
+        S.steps=[]; S.parts=[]; S.i=0;
+        document.getElementById("seq").innerHTML="";
+        const svg2=document.getElementById("scene"); svg2.innerHTML="";
+        const b=document.getElementById("srcBadge"); if(b){ b.textContent="该记录暂无时序图源码"; b.className=""; }
+        const pk2=document.getElementById("picker"); if(pk2) pk2.style.display="none";
+        document.getElementById("title").textContent="请在记录中填写「时序图源码」";
+        document.getElementById("steplabel").textContent="0 / 0";
+        document.getElementById("seek").max="1"; document.getElementById("seek").value="1";
+        return;
+      }
       const code = (await fromSelection()) || (await fromActiveRecord());
       if(code) applyUC(code);
     };
@@ -490,6 +644,12 @@ async function initBase(){
   DATA.ucs.forEach(u=>{ const o=document.createElement("option"); o.value=u.uc; o.textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`; picker.appendChild(o); });
   picker.onchange=()=>loadUC(picker.value);
   document.getElementById("play").onclick=()=>S.playing?pause():play();
+  const seek=document.getElementById("seek");
+  if(seek) seek.oninput=()=>{ pause(); S.i=Math.max(0,Math.min(S.steps.length-1,Number(seek.value)-1)); refresh(); };
+  document.querySelectorAll(".spd").forEach(b=>{
+    b.onclick=()=>{ S.speed=Number(b.dataset.s); document.querySelectorAll(".spd").forEach(x=>x.classList.toggle("on",x===b)); };
+  });
+  const s1=document.querySelector('.spd[data-s="1"]'); if(s1) s1.classList.add("on");
   document.getElementById("prev").onclick=()=>{ pause(); if(S.i>0){S.i--; refresh();} };
   document.getElementById("next").onclick=()=>{ pause(); if(S.i<S.steps.length-1){S.i++; refresh();} };
   document.getElementById("restart").onclick=()=>{ pause(); S.i=0; refresh(); };
@@ -498,8 +658,60 @@ async function initBase(){
   const want = (q.get("uc")||"").toUpperCase();
   const hit = DATA.ucs.find(u=>u.uc===want);
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
+  if((q.get("src")||"")==="record"){ loadFromSource(S.uc.mermaid, S.uc.title, S.uc.uc); }
+  if((q.get("layout")||"")==="anim"){ app.classList.add("anim-only"); layoutBtn.textContent="⛶ 恢复分屏"; }
   const stepParam = parseInt(q.get("step")||"0",10);
   if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
+
+  // 分屏 / 动画全屏
+  const layoutBtn=document.getElementById("layout");
+  const app=document.getElementById("app");
+  layoutBtn.onclick=()=>{
+    app.classList.toggle("anim-only");
+    const on=app.classList.contains("anim-only");
+    layoutBtn.textContent=on?"⛶ 恢复分屏":"⛶ 动画全屏";
+    sizeSeq(); drawSeq(); drawScene(1);
+  };
+  // 左侧时序图：滚轮上下滚动
+  const leftPane=document.getElementById("left");
+  leftPane.addEventListener("wheel",(e)=>{
+    const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+    const maxOff=Math.max(0,S.steps.length-rowsVisible);
+    if(maxOff<=0) return;
+    e.preventDefault();
+    const cur=(S.off===null||S.off===undefined)?Math.max(0,S.i-(rowsVisible-1)):S.off;
+    S.off=Math.max(0,Math.min(maxOff,cur+(e.deltaY>0?1:-1)));
+    drawSeq();
+  },{passive:false});
+  // 鼠标拖动上下滚动
+  let dragY=null, dragOff=0;
+  leftPane.addEventListener("mousedown",(e)=>{ dragY=e.clientY; dragOff=(S.off===null||S.off===undefined)?Math.max(0,S.i):S.off; leftPane.style.cursor="grabbing"; });
+  window.addEventListener("mouseup",()=>{ dragY=null; leftPane.style.cursor=""; });
+  window.addEventListener("mousemove",(e)=>{
+    if(dragY===null) return;
+    const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+    const maxOff=Math.max(0,S.steps.length-rowsVisible);
+    if(maxOff<=0) return;
+    const delta=Math.round((dragY-e.clientY)/ROW_H);
+    S.off=Math.max(0,Math.min(maxOff,dragOff+delta));
+    drawSeq();
+  });
+
+  // 触屏拖动
+  let touchY=null;
+  leftPane.addEventListener("touchstart",(e)=>{ touchY=e.touches[0].clientY; },{passive:true});
+  leftPane.addEventListener("touchmove",(e)=>{
+    if(touchY===null) return;
+    const dy=touchY-e.touches[0].clientY;
+    if(Math.abs(dy)<18) return;
+    const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+    const maxOff=Math.max(0,S.steps.length-rowsVisible);
+    const cur=(S.off===null||S.off===undefined)?Math.max(0,S.i-(rowsVisible-1)):S.off;
+    S.off=Math.max(0,Math.min(maxOff,cur+(dy>0?1:-1)));
+    touchY=e.touches[0].clientY;
+    drawSeq();
+  },{passive:true});
+
   initBase();
 })();
 </script>
