@@ -318,42 +318,73 @@ function loadUC(code){
 }
 
 
-/* ---------- Base 插件联动（在飞书多维表格内自动生效） ---------- */
+/* ---------- Base 插件联动（侧边栏 / 记录详情页均可） ---------- */
+function matchUC(text){
+  if(!text) return null;
+  const m = String(text).match(/UC-\d{2}/);
+  if(!m) return null;
+  return DATA.ucs.some(u=>u.uc===m[0]) ? m[0] : null;
+}
+function applyUC(code){
+  if(!code) return;
+  const picker=document.getElementById("picker");
+  if(picker.value!==code){ picker.value=code; }
+  loadUC(code);
+}
 async function initBase(){
+  let sdk=null;
   try{
-    const { bitable, FieldType } = await import("https://esm.sh/@lark-base-open/js-sdk@0.9.0");
-    const base = bitable.base;
+    sdk = await import("https://esm.sh/@lark-base-open/js-sdk@0.9.0");
+  }catch(e){ return; }
+  const { bitable } = sdk;
+  const base = bitable.base;
+  try{
     const table = await base.getActiveTable();
     const fields = await table.getFieldMetaList();
-    const names = fields.map(f=>f.name);
-    const ucFieldName = names.find(n=>n.indexOf("场景用例编号")>=0 || n==="编号");
-    const pickUC = async ()=>{
+    const ucFields = fields.filter(f=>/场景用例编号|场景用例|行为编号|接口编号|编号/.test(f.name));
+    const readCell = async (fieldId, recordId)=>{
+      try{ const v = await table.getCellValue(fieldId, recordId);
+        if(typeof v === "string") return v;
+        if(Array.isArray(v)) return v.map(x=>x.text||x.name||"").join(" ");
+        if(v && v.text) return v.text;
+      }catch(e){}
+      return "";
+    };
+    const byRecord = async (recordId)=>{
+      if(!recordId) return null;
+      for(const f of ucFields){
+        const code = matchUC(await readCell(f.id, recordId));
+        if(code) return code;
+      }
+      return null;
+    };
+    // 路径一：当前选中单元格 / 记录
+    const fromSelection = async ()=>{
       try{
         const sel = await base.getSelection();
-        if(!sel || !sel.recordId) return;
-        const cell = sel.fieldId ? await table.getCellValue(sel.fieldId, sel.recordId) : null;
-        let code = null;
-        if(typeof cell === "string") code = (cell.match(/UC-\d{2}/)||[])[0];
-        if(!code && ucFieldName){
-          const v = await table.getCellValue(
-            (fields.find(f=>f.name===ucFieldName)).id, sel.recordId);
-          if(typeof v === "string") code = (v.match(/UC-\d{2}/)||[])[0];
-        }
-        if(code && DATA.ucs.some(u=>u.uc===code)){
-          document.getElementById("picker").value = code;
-          loadUC(code);
-        }
-      }catch(e){}
+        if(!sel || !sel.recordId) return null;
+        return (sel.fieldId ? matchUC(await readCell(sel.fieldId, sel.recordId)) : null) || await byRecord(sel.recordId);
+      }catch(e){ return null; }
     };
-    try{ base.onSelectionChange(pickUC); }catch(e){}
-    await pickUC();
-    document.getElementById("title").setAttribute("data-mode","plugin");
+    // 路径二：详情页打开的单条记录
+    const fromActiveRecord = async ()=>{
+      try{
+        if(typeof table.getActiveRecordId !== "function") return null;
+        return await byRecord(await table.getActiveRecordId());
+      }catch(e){ return null; }
+    };
+    const sync = async ()=>{
+      const code = (await fromSelection()) || (await fromActiveRecord());
+      if(code) applyUC(code);
+    };
+    try{ base.onSelectionChange(()=>{ sync(); }); }catch(e){}
+    try{ if(typeof table.onRecordModify === "function") table.onRecordModify(()=>{ sync(); }); }catch(e){}
+    try{ window.addEventListener("focus", ()=>sync()); }catch(e){}
+    await sync();
   }catch(e){
-    /* 不在多维表格内（或网络不可达 CDN）：使用内置快照 */
-    console.debug("Base SDK 未启用，使用快照数据", e && e.message);
+    console.debug("Base SDK 初始化失败，使用快照数据", e && e.message);
   }
 }
-
 /* ---------- 初始化 ---------- */
 (function init(){
   const picker=document.getElementById("picker");
