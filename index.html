@@ -32,6 +32,17 @@
   .tag.ACT{color:var(--act)} .tag.IF{color:var(--if)}
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
+
+  #controls{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
+  #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:34px;height:30px;font-size:13px;padding:0 10px}
+  #controls button:hover{border-color:var(--brand);color:var(--brand)}
+  #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:84px}
+  #speeds{display:flex;gap:4px;margin-left:4px}
+  #speeds .spd{min-width:40px;font-size:12px;color:#5a6473}
+  #speeds .spd.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  #seek{flex:1;height:6px;-webkit-appearance:none;appearance:none;background:#e6e9ef;border-radius:3px;outline:none;min-width:120px}
+  #seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--brand2);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+  #steplabel{font-size:12px;color:var(--muted);min-width:64px;text-align:right}
   .bar{position:absolute;left:0;top:0;bottom:0;width:5px}
   /* 宽屏：左右双栏 */
   @media (min-width: 901px){
@@ -60,15 +71,26 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span class="sp"></span>
-    <button id="play">▶ 播放</button>
-    <button id="prev">◀ 上一步</button>
-    <button id="next">下一步 ▶</button>
-    <button id="restart">↺ 重播</button>
   </header>
   <main>
     <div id="left"><svg id="seq" viewBox="0 0 1040 720" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div id="right"><svg id="scene" viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet"></svg></div>
   </main>
+  <div id="controls">
+    <button id="restart" title="重播">↺</button>
+    <button id="prev" title="上一步">◀</button>
+    <button id="play" class="primary">▶ 播放</button>
+    <button id="next" title="下一步">▶</button>
+    <div id="speeds">
+      <button class="spd" data-s="1">1X</button>
+      <button class="spd" data-s="2">2X</button>
+      <button class="spd" data-s="4">4X</button>
+      <button class="spd" data-s="8">8X</button>
+      <button class="spd" data-s="16">16X</button>
+    </div>
+    <input id="seek" type="range" min="1" max="1" value="1" step="1" />
+    <span id="steplabel">1 / 1</span>
+  </div>
   <footer>
     <div class="bar" id="bar"></div>
     <div class="tag" id="tag"></div>
@@ -189,73 +211,70 @@ function icon(p,kind,x,y,scale=1){
   return g;
 }
 
-/* ---------- 渲染：时序 ---------- */
-const BOX_TINTS=[["#EEF2FC","#B9C6E6"],["#F3F0FA","#C9BEE4"],["#EDF6F4","#AED4CC"],["#FDF3EC","#E5C4AC"]];
+﻿const BOX_TINTS=[["#EEF2FC","#B9C6E6"],["#F3F0FA","#C9BEE4"],["#EDF6F4","#AED4CC"],["#FDF3EC","#E5C4AC"]];
+const SEQ_TOP=112, SEQ_BOT=690, ROW_H=46;
 function drawSeq(){
   const svg=document.getElementById("seq"); svg.innerHTML="";
   const {xs,W}=layoutSeq();
-  const H=720, top=14, bot=700, rows=9, rowH=48, pad=26;
-
-  // 分区带
+  const pad=26, now=S.i;
+  const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
+  const offset=Math.max(0,now-(rowsVisible-1));
   S.boxes.forEach((b,bi)=>{
     const mem=b.members.filter(a=>xs[a]!==undefined);
     if(!mem.length) return;
-    const x1=Math.min(...mem.map(a=>xs[a]))-46, x2=Math.max(...mem.map(a=>xs[a]))+46;
+    const x1=Math.min(...mem.map(a=>xs[a]))-44, x2=Math.max(...mem.map(a=>xs[a]))+44;
     const tint=BOX_TINTS[bi%BOX_TINTS.length];
-    el("rect",{x:x1,y:top,width:x2-x1,height:bot-top,rx:6,fill:tint[0],stroke:tint[1],"stroke-width":1},svg);
-    el("rect",{x:x1,y:top,width:x2-x1,height:26,rx:6,fill:tint[1],opacity:0.55},svg);
-    text(svg,(x1+x2)/2,top+18,b.label||"分组",11.5,"#3b4560","middle","700");
+    el("rect",{x:x1,y:10,width:x2-x1,height:SEQ_BOT+8,rx:6,fill:tint[0],stroke:tint[1],"stroke-width":1},svg);
+    el("rect",{x:x1,y:10,width:x2-x1,height:24,rx:6,fill:tint[1],opacity:0.55},svg);
+    text(svg,(x1+x2)/2,26,b.label||"分组",11.5,"#3b4560","middle","700");
   });
-
-  // 参与方与生命线
   S.parts.forEach(p=>{
     const cx=xs[p.alias], w=Math.max(56,Math.min(132,p.name.length*11.5+20));
-    el("rect",{x:cx-w/2,y:top+34,width:w,height:32,rx:5,fill:"#fff",stroke:"#7c89a8","stroke-width":1.2},svg);
-    text(svg,cx,top+55,p.name,12,"#22304a","middle","700");
-    el("line",{x1:cx,y1:top+66,x2:cx,y2:bot-6,stroke:"#93a0b8","stroke-width":1.2,"stroke-dasharray":"5 5"},svg);
+    el("rect",{x:cx-w/2,y:42,width:w,height:32,rx:5,fill:"#fff",stroke:"#7c89a8","stroke-width":1.2},svg);
+    text(svg,cx,63,p.name,12,"#22304a","middle","700");
+    el("line",{x1:cx,y1:74,x2:cx,y2:SEQ_BOT+8,stroke:"#93a0b8","stroke-width":1.2,"stroke-dasharray":"5 5"},svg);
   });
-
-  const now=S.i;
-  const from=Math.max(0,now-rows+1);
-  const shown=S.steps.slice(from,now+1);
-  const baseY=bot-(shown.length-1)*rowH;
-
-  // alt/opt 框
+  const clipId="seqclip";
+  const defs=el("defs",{},svg);
+  const cp=el("clipPath",{id:clipId},defs);
+  el("rect",{x:0,y:SEQ_TOP,width:W,height:SEQ_BOT-SEQ_TOP+8},cp);
+  const g=el("g",{"clip-path":"url(#"+clipId+")"},svg);
+  const yOf=i=>SEQ_TOP+(i-offset)*ROW_H+ROW_H*0.55;
   (S.blocks||[]).forEach(b=>{
-    const svgTop=baseY+(Math.max(b.start,from)-from)*rowH-rowH/2;
-    const svgBot=baseY+(Math.min(b.end,now)-from)*rowH+rowH/2;
-    if(b.end<from||b.start>now) return;
+    const a=Math.max(b.start,offset), z=Math.min(b.end,now);
+    if(z<a) return;
     const c=b.type==="opt"?"#42469A":"#A33B57";
-    el("rect",{x:pad,y:svgTop,width:W-pad*2,height:Math.max(18,svgBot-svgTop),rx:3,fill:"none",stroke:c,"stroke-width":1.4},svg);
-    el("path",{d:`M ${pad} ${svgTop} h 74 v 16 h -74 z`,fill:c,opacity:0.12},svg);
-    text(svg,pad+6,svgTop+12,`${b.type}  ${b.guard}`.trim(),10.5,c,"start","700");
+    const y1=yOf(a)-ROW_H*0.5+4, y2=yOf(z)+ROW_H*0.5-4;
+    el("rect",{x:pad,y:y1,width:W-pad*2,height:Math.max(20,y2-y1),rx:3,fill:"none",stroke:c,"stroke-width":1.4},g);
+    el("rect",{x:pad,y:y1,width:86,height:15,rx:3,fill:c,opacity:0.14},g);
+    text(g,pad+6,y1+11.5,(b.type+"  "+b.guard).slice(0,22),10.5,c,"start","700");
   });
-
-  shown.forEach((st,k)=>{
-    const y=baseY+k*rowH, isNow=(from+k)===now;
-    if(isNow) el("rect",{x:pad+4,y:y-rowH/2+3,width:W-pad*2-8,height:rowH-6,rx:4,fill:"#F3F1FA",opacity:0.85},svg);
+  for(let i=offset;i<=now;i++){
+    const st=S.steps[i]; if(!st) continue;
+    const y=yOf(i), isNow=(i===now);
+    if(isNow) el("rect",{x:pad+4,y:y-ROW_H/2+3,width:W-pad*2-8,height:ROW_H-6,rx:4,fill:"#F3F1FA",opacity:0.9},g);
     const color=isNow?"#AB3E90":"#4b5563";
     if(st.kind==="msg"){
       const x1=xs[st.frm]??120, x2=xs[st.to]??W-120;
       if(x1===x2){
-        el("path",{d:`M ${x1} ${y} h 62 v 15 h -56`,fill:"none",stroke:color,"stroke-width":isNow?2.4:1.4},svg);
-        el("polygon",{points:`${x1},${y+15} ${x1+9},${y+9} ${x1+9},${y+21}`,fill:color},svg);
+        el("path",{d:"M "+x1+" "+y+" h 62 v 15 h -56",fill:"none",stroke:color,"stroke-width":isNow?2.4:1.4},g);
+        el("polygon",{points:x1+","+(y+15)+" "+(x1+9)+","+(y+9)+" "+(x1+9)+","+(y+21),fill:color},g);
       }else{
-        el("line",{x1,y1:y,x2,y2:y,stroke:color,"stroke-width":isNow?2.4:1.4,"stroke-dasharray":st.dashed?"7 5":""},svg);
+        el("line",{x1:x1,y1:y,x2:x2,y2:y,stroke:color,"stroke-width":isNow?2.4:1.4,"stroke-dasharray":st.dashed?"7 5":""},g);
         const dir=x2>x1?1:-1;
-        el("polygon",{points:`${x2},${y} ${x2-11*dir},${y-5} ${x2-11*dir},${y+5}`,fill:color},svg);
+        el("polygon",{points:x2+","+y+" "+(x2-11*dir)+","+(y-5)+" "+(x2-11*dir)+","+(y+5),fill:color},g);
       }
-      // 编号
-      const cx0=Math.min(x1,x2)+ (x1===x2?74:16);
-      el("circle",{cx:cx0-6,cy:y+13,r:7.5,fill:isNow?"#AB3E90":"#9aa3b2"},svg);
-      text(svg,cx0-6,y+16.5,String(st.num),8.5,"#fff","middle","700");
-      text(svg,cx0+6,y-7,(st.text||"")+(st.code?`（${st.code}）`:""),11.8,color,"start",isNow?"700":"400");
+      const cx0=Math.min(x1,x2)+(x1===x2?74:16);
+      el("circle",{cx:cx0-6,cy:y+13,r:7.5,fill:isNow?"#AB3E90":"#9aa3b2"},g);
+      text(g,cx0-6,y+16.5,String(st.num),8.5,"#fff","middle","700");
+      text(g,cx0+6,y-7,(st.text||"")+(st.code?"（"+st.code+"）":""),11.8,color,"start",isNow?"700":"400");
     }else if(st.kind==="note"){
-      el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},svg);
-      text(svg,pad+46,y+4,"Note  "+st.text,11.5,"#6b5a12","start","400");
+      el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},g);
+      text(g,pad+46,y+4,"Note  "+st.text,11.5,"#6b5a12","start","400");
     }
-  });
+  }
 }
+
 /* ---------- 渲染：场景 ---------- */
 const NS2="http://www.w3.org/2000/svg";
 function drawScene(progress){
@@ -391,7 +410,12 @@ function play(){ if(S.i>=S.steps.length-1) S.i=-1; S.playing=true; stepStart=0;
   document.getElementById("play").textContent="❚❚ 暂停"; raf=requestAnimationFrame(tick); }
 function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
-function refresh(){ drawSeq(); drawScene(S.playing?0:1); updateFooter(); }
+function refresh(){
+  drawSeq(); drawScene(S.playing?0:1); updateFooter();
+  const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
+  if(seek){ seek.max=String(Math.max(1,S.steps.length)); seek.value=String(S.i+1); }
+  if(lbl) lbl.textContent=`${S.i+1} / ${S.steps.length}`;
+}
 
 function loadObject(u){
   if(!u || !u.mermaid) return;
@@ -490,6 +514,12 @@ async function initBase(){
   DATA.ucs.forEach(u=>{ const o=document.createElement("option"); o.value=u.uc; o.textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`; picker.appendChild(o); });
   picker.onchange=()=>loadUC(picker.value);
   document.getElementById("play").onclick=()=>S.playing?pause():play();
+  const seek=document.getElementById("seek");
+  if(seek) seek.oninput=()=>{ pause(); S.i=Math.max(0,Math.min(S.steps.length-1,Number(seek.value)-1)); refresh(); };
+  document.querySelectorAll(".spd").forEach(b=>{
+    b.onclick=()=>{ S.speed=Number(b.dataset.s); document.querySelectorAll(".spd").forEach(x=>x.classList.toggle("on",x===b)); };
+  });
+  const s1=document.querySelector('.spd[data-s="1"]'); if(s1) s1.classList.add("on");
   document.getElementById("prev").onclick=()=>{ pause(); if(S.i>0){S.i--; refresh();} };
   document.getElementById("next").onclick=()=>{ pause(); if(S.i<S.steps.length-1){S.i++; refresh();} };
   document.getElementById("restart").onclick=()=>{ pause(); S.i=0; refresh(); };
