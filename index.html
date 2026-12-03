@@ -308,6 +308,20 @@ function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
 function refresh(){ drawSeq(); drawScene(S.playing?0:1); updateFooter(); }
 
+function loadObject(u){
+  if(!u || !u.mermaid) return;
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps;
+  S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
+  document.getElementById("title").textContent=`${u.uc} ${String(u.title||"").replace(/^UC-\d{2}\s*/,"")}`;
+  if(S.steps.length){ S.i=0; }
+  refresh();
+}
+window.addEventListener("message", (ev)=>{
+  const d=ev.data;
+  if(!d || typeof d!=="object" || d.type!=="uc-mermaid") return;
+  if(typeof d.mermaid!=="string" || d.mermaid.indexOf("sequenceDiagram")<0) return;
+  loadObject({uc:d.uc||"UC-00",title:d.title||"",fields:d.fields||{},acts:d.acts||[],ifs:d.ifs||[],mermaid:d.mermaid});
+});
 function loadUC(code){
   const u=DATA.ucs.find(x=>x.uc===code)||DATA.ucs[0];
   S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps;
