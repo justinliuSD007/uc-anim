@@ -237,7 +237,7 @@ function drawSeq(){
   S.boxes.forEach((b,bi)=>{
     const mem=b.members.filter(a=>xs[a]!==undefined);
     if(!mem.length) return;
-    const x1=Math.min(...mem.map(a=>xs[a]))-slot/2+4, x2=Math.max(...mem.map(a=>xs[a]))+slot/2-4;
+    const x1=Math.max(4,Math.min(...mem.map(a=>xs[a]))-slot/2+4), x2=Math.min(W-4,Math.max(...mem.map(a=>xs[a]))+slot/2-4);
     const tint=BOX_TINTS[bi%BOX_TINTS.length];
     el("rect",{x:x1,y:10,width:x2-x1,height:SEQ_BOT+8,rx:6,fill:tint[0],stroke:tint[1],"stroke-width":1},svg);
     el("rect",{x:x1,y:10,width:x2-x1,height:24,rx:6,fill:tint[1],opacity:0.55},svg);
@@ -283,11 +283,13 @@ function drawSeq(){
       el("circle",{cx:cx0-7,cy:y+15,r:9,fill:isNow?"#AB3E90":"#9aa3b2"},g);
       text(g,cx0-7,y+19,String(st.num),10,"#fff","middle","700");
       const lbl=(st.text||"")+(st.code?"（"+st.code+"）":"");
+      const est=lbl.length*14.2+12;
+      let tx=cx0+7;
+      if(tx+est>W-pad){ tx=Math.max(pad+6,W-pad-est-6); }
       if(isNow){
-        const wpx=lbl.length*14.2+12;
-        el("rect",{x:cx0+3,y:y-22,width:wpx,height:24,rx:5,fill:"#F6E8F3"},g);
+        el("rect",{x:tx-4,y:y-22,width:est,height:24,rx:5,fill:"#F6E8F3"},g);
       }
-      text(g,cx0+7,y-8,lbl,14,color,"start",isNow?"700":"400");
+      text(g,tx,y-8,lbl,14,color,"start",isNow?"700":"400");
     }else if(st.kind==="note"){
       el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},g);
       text(g,pad+46,y+5,"Note  "+st.text,13.5,"#6b5a12","start","400");
