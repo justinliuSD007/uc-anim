@@ -92,6 +92,7 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
+    <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
   <div id="tabs">
@@ -758,15 +759,38 @@ async function initBase(){
       try{ if(typeof table.getActiveRecordId==="function") return await table.getActiveRecordId(); }catch(e){}
       return null;
     };
+    const asText = v=>{
+      if(v==null) return "";
+      if(typeof v==="string") return v;
+      if(typeof v==="number"||typeof v==="boolean") return String(v);
+      if(Array.isArray(v)) return v.map(x=>asText(x)).join("");
+      if(typeof v==="object") return v.text||v.name||v.value||v.link||"";
+      return "";
+    };
+    const diag = { ok:true, tableId: table.id, fields: fields.map(f=>f.name), recordId:"", tries: [], found:"" };
+    S.diag = diag;
     const fromRecordSource = async ()=>{
-      if(!srcField) return false;
       const rid = await currentRecordId();
-      if(!rid) return false;
-      let text="";
-      try{ const v=await table.getCellValue(srcField.id, rid);
-        text = typeof v==="string" ? v : (Array.isArray(v) ? v.map(x=>x.text||"").join("") : (v&&v.text)||"");
-      }catch(e){ return false; }
-      if(!text || text.indexOf("sequenceDiagram")<0) return false;
+      diag.recordId = rid||"(空)";
+      if(!rid) { diag.tries.push("未取到当前记录"); return false; }
+      // 先按字段名优先，再全字段扫描
+      const ordered = srcField ? [srcField, ...fields.filter(f=>f.id!==srcField.id)] : fields;
+      for(const f of ordered){
+        let text="";
+        try{ text = asText(await table.getCellValue(f.id, rid)); }catch(e){ diag.tries.push(f.name+": 读取失败 "+e.message); continue; }
+        const has = text.indexOf("sequenceDiagram")>=0;
+        if(has || /时序图|源码|mermaid/i.test(f.name)) diag.tries.push(f.name+": len="+text.length+(has?" ✓含源码":" 无源码"));
+        if(!has) continue;
+        diag.found = f.name;
+        let title="";
+        if(titleField){ try{ title=asText(await table.getCellValue(titleField.id, rid)); }catch(e){} }
+        let code="";
+        for(const cf of ucFields){ const c=matchUC(await readCell(cf.id, rid)); if(c){ code=c; break; } }
+        loadFromSource(text, title, code);
+        return true;
+      }
+      return false;
+    };
       let title="";
       if(titleField){ try{ const t=await table.getCellValue(titleField.id, rid); title=typeof t==="string"?t:(Array.isArray(t)?t.map(x=>x.text||"").join(""):(t&&t.text)||""); }catch(e){} }
       let code="";
@@ -825,6 +849,18 @@ async function initBase(){
   const stepParam = parseInt(q.get("step")||"0",10);
   if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
 
+  // 诊断面板
+  const diagBtn=document.getElementById("diagBtn");
+  if(diagBtn) diagBtn.onclick=()=>{
+    const b=document.getElementById("srcBadge");
+    const d=S.diag;
+    if(!d){ b.textContent="未进入插件模式（无 SDK 数据）"; b.title=""; return; }
+    b.textContent="诊断：见提示";
+    b.title = "表: "+d.tableId+"\n字段: "+(d.fields||[]).join(" / ")+"\n当前记录: "+d.recordId
+      +"\n命中字段: "+(d.found||"无")+"\n尝试:\n"+(d.tries||[]).join("\n");
+    alert("SDK 诊断\n\n表 ID: "+d.tableId+"\n字段（"+ (d.fields||[]).length +"）：\n"+(d.fields||[]).join("、")
+      +"\n\n当前记录: "+d.recordId+"\n命中字段: "+(d.found||"无")+"\n\n尝试记录:\n"+(d.tries||[]).join("\n"));
+  };
   // 窄屏标签页
   const tabSeq=document.getElementById("tabSeq"), tabScene=document.getElementById("tabScene");
   if(tabSeq&&tabScene){
