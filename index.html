@@ -712,7 +712,7 @@ function applyUC(code){
 async function initBase(){
   let sdk=null;
   try{
-    sdk = await import("./vendor/base-sdk.mjs");
+    sdk = await import("./vendor/sdk/index.mjs");
   }catch(e){ return; }
   const { bitable } = sdk;
   const base = bitable.base;
