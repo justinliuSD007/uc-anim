@@ -42,6 +42,13 @@ if ($SkipUpload) {
 }
 
 Write-Output "[4/4] 上传版本 $Version"
+$tokenFile = Join-Path $env:USERPROFILE ".dsh\secrets\opdev_token.txt"
+if (Test-Path $tokenFile) {
+  $env:OPDEV_TOKEN = (Get-Content $tokenFile -Raw).Trim()
+  Write-Output "      使用个人 token 免登录"
+} else {
+  Write-Output "      未找到 token，依赖当前登录态"
+}
 $opdev = Join-Path $env:APPDATA "npm\opdev.cmd"
 if (-not (Test-Path $opdev)) { throw "找不到 opdev，请先 npm i -g @lark-opdev/cli 或安装开发者工具" }
 

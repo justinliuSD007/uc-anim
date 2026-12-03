@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File uc-redraw\anim\pack-block.ps1 -Version 
 
 | 项 | 说明 |
 |---|---|
-| 登录态 | 先执行 `opdev login`，选 `Feishu`；掉线会报 `not login`，重登即可 |
+| 上传凭据 | 个人 token 存于 `~/.dsh/secrets/opdev_token.txt`，脚本自动以 `OPDEV_TOKEN` 环境变量注入，**无需登录**；token 失效会报 `not login`，需重新 `opdev token create` |
 | 应用 | AppID `cli_ab9a592ac5f85d3f`（UC动画渲染，企业自建应用） |
 | BlockTypeID | 记录视图 `blk_6b10e53764c08d30c26b22a1`；数据表视图另有一个，在后台对应能力页查看 |
 | 版本号 | 语义化，`主.次.修订`；每次上传必须递增 |
@@ -72,7 +72,7 @@ block/src/
 | 报错 | 原因 | 处理 |
 |---|---|---|
 | `Unexpected token '锘'` | JSON 带 BOM | 跑打包脚本，或手工以无 BOM UTF-8 重写 |
-| `not login` | CLI 登录态丢失 | `opdev login` 重新登录 |
+| `not login` | token 过期或未注入 | 检查 `~/.dsh/secrets/opdev_token.txt`，必要时 `opdev token create` 换新 |
 | `appType X is not valid` | 参数写错 | 合法值：`gadget`、`workplace-block`、`bitable-extensions`、`docs-addon` |
 | `create` 卡在 `down template...` | 模板下载被网络阻断 | 不用 `opdev create`，直接用现成的 `block/` 工程 |
 | 该 BlockTypeID 不支持当前方式开发 | 用了「小组件」图形界面项目 | 用 `offlineWeb` 方式的 block 工程上传 |
