@@ -114,6 +114,7 @@ const STEP_MS = 1300;
 /* ---------- mermaid 解析 ---------- */
 function parse(mermaid){
   const parts=[], steps=[], blocks=[]; const stack=[]; const boxes=[];
+  const unknown=[];
   let curBox=null, num=0;
   for(const raw of mermaid.split("\n")){
     const s=raw.trim();
@@ -127,13 +128,15 @@ function parse(mermaid){
       const pt={alias:m[2],name:m[3].trim()};
       parts.push(pt); if(curBox) curBox.members.push(m[2]); continue;
     }
-    if(m=s.match(/^(alt|opt|loop|par)\s*(.*)$/)){
-      const guard=m[2].trim()||"";
-      stack.push({type:m[1],guard,start:steps.length});
-      steps.push({kind:"block",type:m[1],guard,id:stack.length}); continue;
+    if(m=s.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/)){
+      const type=m[1];
+      let guard=m[2].trim();
+      if(type==="rect"){ guard="rect"; }
+      stack.push({type,guard,start:steps.length});
+      steps.push({kind:"block",type,guard,id:stack.length}); continue;
     }
-    if(m=s.match(/^else\s*(.*)$/)){
-      steps.push({kind:"else",guard:m[1].trim()||"",id:stack.length}); continue;
+    if(m=s.match(/^(else|and)\b\s*(.*)$/)){
+      steps.push({kind:"else",guard:m[2].trim()||"",id:stack.length}); continue;
     }
     if(s==="end"){
       if(stack.length){
@@ -143,8 +146,13 @@ function parse(mermaid){
       } else if(curBox){ curBox=null; }
       continue;
     }
+    if(/^(activate|deactivate|title|autonumber)\b/.test(s)) continue;
+    if(/^links?\b/.test(s)) continue;
     if(m=s.match(/^Note\s+over\s+([^:]+):\s*(.+)$/)){
       steps.push({kind:"note",over:m[1].trim(),text:m[2].trim()}); continue;
+    }
+    if(m=s.match(/^Note\s+(left of|right of)\s+(\w+)\s*:\s*(.+)$/)){
+      steps.push({kind:"note",over:m[2],text:m[3].trim()}); continue;
     }
     if(m=s.match(/^(\w+)\s*(-->>|->>|-x|--x)\s*(\w+)\s*:\s*(.+)$/)){
       let label=m[4].trim(), code=null;
@@ -154,8 +162,9 @@ function parse(mermaid){
       steps.push({kind:"msg",frm:m[1],to:m[3],dashed:m[2].indexOf("--")===0,text:label,code,num});
       continue;
     }
+    unknown.push(s);
   }
-  return {parts,steps,boxes,blocks};
+  return {parts,steps,boxes,blocks,unknown};
 }
 function findCode(code){
   if(!code) return null;
@@ -501,6 +510,16 @@ function updateFooter(){
   prog.textContent=`步骤 ${S.i+1} / ${S.steps.length}`;
 }
 
+/* ---------- 未识别写法提示 ---------- */
+function showUnknown(){
+  const badge=document.getElementById("srcBadge");
+  if(!badge) return;
+  const unk=S.unknown||[];
+  if(!unk.length){ badge.removeAttribute("title"); return; }
+  badge.textContent=(badge.textContent||"").replace(/\s*·\s*\d+ 行未识别/,"")+` · ${unk.length} 行未识别`;
+  badge.title="未识别写法（已跳过）：\n"+unk.slice(0,12).join("\n");
+}
+
 /* ---------- 播放控制 ---------- */
 let raf=null, stepStart=0;
 function tick(ts){
@@ -521,6 +540,7 @@ function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
 function refresh(){
   S.off=null;
+  showUnknown();
   sizeSeq();
   drawSeq(); drawScene(S.playing?0:1); updateFooter();
   const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
@@ -530,7 +550,7 @@ function refresh(){
 
 function loadObject(u){
   if(!u || !u.mermaid) return;
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${String(u.title||"").replace(/^UC-\d{2}\s*/,"")}`;
   if(S.steps.length){ S.i=0; }
@@ -544,7 +564,7 @@ window.addEventListener("message", (ev)=>{
 });
 function loadUC(code){
   const u=DATA.ucs.find(x=>x.uc===code)||DATA.ucs[0];
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
@@ -577,7 +597,7 @@ function ucFromSource(mermaid, title, code){
 function loadFromSource(mermaid, title, code){
   const u=ucFromSource(mermaid, title, code);
   S.uc=u;
-  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
+  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
   S.i=0; S.playing=false;
   document.getElementById("play").textContent="▶ 播放";
   const tt=title||"当前记录";
@@ -714,6 +734,8 @@ async function initBase(){
   const want = (q.get("uc")||"").toUpperCase();
   const hit = DATA.ucs.find(u=>u.uc===want);
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
+  const sd=q.get("srcdata");
+  if(sd){ try{ loadFromSource(decodeURIComponent(escape(atob(sd.replace(/-/g,"+").replace(/_/g,"/")))), "调试源码", "调试"); }catch(e){ console.warn("srcdata 解码失败",e); } }
   if((q.get("src")||"")==="record"){ loadFromSource(S.uc.mermaid, S.uc.title, S.uc.uc); }
   if((q.get("layout")||"")==="anim"){ app.classList.add("anim-only"); layoutBtn.textContent="⛶ 恢复分屏"; }
   const stepParam = parseInt(q.get("step")||"0",10);
