@@ -772,14 +772,16 @@ async function initBase(){
     const fromRecordSource = async ()=>{
       const rid = await currentRecordId();
       diag.recordId = rid||"(空)";
-      if(!rid) { diag.tries.push("未取到当前记录"); return false; }
-      // 先按字段名优先，再全字段扫描
+      if(!rid){ diag.tries.push("未取到当前记录"); return false; }
       const ordered = srcField ? [srcField, ...fields.filter(f=>f.id!==srcField.id)] : fields;
       for(const f of ordered){
         let text="";
-        try{ text = asText(await table.getCellValue(f.id, rid)); }catch(e){ diag.tries.push(f.name+": 读取失败 "+e.message); continue; }
+        try{ text = asText(await table.getCellValue(f.id, rid)); }
+        catch(e){ diag.tries.push(f.name+": 读取失败 "+(e&&e.message)); continue; }
         const has = text.indexOf("sequenceDiagram")>=0;
-        if(has || /时序图|源码|mermaid/i.test(f.name)) diag.tries.push(f.name+": len="+text.length+(has?" ✓含源码":" 无源码"));
+        if(has || /时序图|源码|mermaid/i.test(f.name)){
+          diag.tries.push(f.name+": len="+text.length+(has?" ✓":" (无源码)"));
+        }
         if(!has) continue;
         diag.found = f.name;
         let title="";
@@ -790,13 +792,6 @@ async function initBase(){
         return true;
       }
       return false;
-    };
-      let title="";
-      if(titleField){ try{ const t=await table.getCellValue(titleField.id, rid); title=typeof t==="string"?t:(Array.isArray(t)?t.map(x=>x.text||"").join(""):(t&&t.text)||""); }catch(e){} }
-      let code="";
-      for(const f of ucFields){ const c=matchUC(await readCell(f.id, rid)); if(c){ code=c; break; } }
-      loadFromSource(text, title, code);
-      return true;
     };
     const sync = async ()=>{
       if(await fromRecordSource()) return;
