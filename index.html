@@ -35,6 +35,12 @@
   .detail{font-size:14px;color:#3b4149}
   .prog{margin-left:auto;font-size:13px;color:var(--muted)}
 
+  #lint{display:none;padding:8px 14px;font-size:12.5px;border-bottom:1px solid var(--line);background:#FFF8E6;color:#7a5b00}
+  #lint.err{background:#FDECEA;color:#9B2C2C}
+  #lint b{font-weight:700}
+  #lint ul{margin:4px 0 0 18px;padding:0}
+  #lint li{margin:2px 0}
+  #lint .more{cursor:pointer;text-decoration:underline}
   #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 14px;background:#fff;border-top:1px solid var(--line)}
   #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:34px;height:30px;font-size:13px;padding:0 10px}
   #controls button:hover{border-color:var(--brand);color:var(--brand)}
@@ -78,6 +84,7 @@
     <span id="srcBadge">内置快照</span>
     <span class="sp"></span>
   </header>
+  <div id="lint"></div>
   <main>
     <div id="left"><svg id="seq" viewBox="0 0 780 720" preserveAspectRatio="xMidYMid meet"></svg></div>
     <div id="right"><svg id="scene" viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet"></svg></div>
@@ -510,6 +517,73 @@ function updateFooter(){
   prog.textContent=`步骤 ${S.i+1} / ${S.steps.length}`;
 }
 
+/* ---------- mermaid 语法校验 ---------- */
+function validateMermaid(text){
+  const errs=[], warns=[];
+  if(!text||text.indexOf("sequenceDiagram")<0) return {errs:["缺少 sequenceDiagram 声明，无法解析"],warns:[]};
+  const stack=[]; const declared=new Set(); const used=new Set(); const codes={};
+  let inBox=0;
+  text.split("\n").forEach((raw,idx)=>{
+    const s=raw.trim(), ln=idx+1;
+    if(!s||s.startsWith("%%")||/^sequenceDiagram/.test(s)||/^autonumber/.test(s)) return;
+    if(/^box\b/.test(s)){ inBox++; return; }
+    if(s==="end"){
+      if(stack.length) stack.pop();
+      else if(inBox>0) inBox--;
+      else errs.push(`第 ${ln} 行：多余的 end`);
+      return;
+    }
+    let m;
+    if(m=s.match(/^(actor|participant)\s+(\w+)\s+as\s+(\S.*)$/)){ declared.add(m[2]); return; }
+    if(m=s.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/)){
+      if(m[1]!=="rect" && !m[2].trim()) warns.push(`第 ${ln} 行：${m[1]} 缺少条件描述`);
+      stack.push(m[1]); return;
+    }
+    if(m=s.match(/^(else|and)\b\s*(.*)$/)){
+      if(!stack.length) errs.push(`第 ${ln} 行：${m[1]} 不在分支块内`);
+      return;
+    }
+    if(/^Note\s+(over|left of|right of)\s+/.test(s)){
+      const who=s.replace(/^Note\s+(over|left of|right of)\s+/,"").split(":")[0].split(",");
+      who.forEach(a=>used.add(a.trim()));
+      return;
+    }
+    if(m=s.match(/^(\w+)\s*(-->>|->>|->|-->|-x|--x|-\)|--\))\s*(\w+)\s*:\s*(.*)$/)){
+      used.add(m[1]); used.add(m[3]);
+      if(!m[4].trim()) warns.push(`第 ${ln} 行：消息缺少文字`);
+      const cm=m[4].match(/[（(]([A-Z]{2,4}-\d{2}-\d{2})[）)]/);
+      if(cm){
+        const c=cm[1], nm=m[4].replace(/[（(][A-Z]{2,4}-\d{2}-\d{2}[）)]/,"").trim();
+        if(codes[c] && codes[c].name!==nm) errs.push(`第 ${ln} 行：编号 ${c} 重复使用且名称不同（第 ${codes[c].ln} 行为「${codes[c].name}」）`);
+        else if(!codes[c]) codes[c]={name:nm,ln};
+      }
+      return;
+    }
+    warns.push(`第 ${ln} 行：无法识别「${s.slice(0,28)}」`);
+  });
+  if(stack.length) errs.push(`有 ${stack.length} 个块缺少 end（${stack.join("、")}）`);
+  if(inBox>0) errs.push(`有 ${inBox} 个 box 缺少 end`);
+  if(declared.size){
+    [...used].forEach(a=>{ if(a && !declared.has(a)) warns.push(`参与方「${a}」未声明 actor/participant`); });
+  }
+  return {errs,warns};
+}
+function renderLint(){
+  const box=document.getElementById("lint");
+  if(!box) return;
+  const v=S.valid||{errs:[],warns:[]};
+  const all=[...v.errs.map(t=>["错误",t]),...v.warns.map(t=>["警告",t])];
+  if(!all.length){ box.style.display="none"; box.innerHTML=""; return; }
+  box.style.display="block";
+  box.className=v.errs.length?"err":"";
+  const head=v.errs.length?`源码校验未通过：${v.errs.length} 个错误`:`源码校验：${v.warns.length} 处提示`;
+  const items=all.slice(0,5).map(([k,t])=>`<li><b>${k}</b> ${t}</li>`).join("");
+  const more=all.length>5?`<li class="more" id="lintmore">还有 ${all.length-5} 条，点击展开</li>`:"";
+  box.innerHTML=`<b>${head}</b><ul>${items}${more}</ul>`;
+  const mo=document.getElementById("lintmore");
+  if(mo) mo.onclick=()=>{ box.innerHTML=`<b>${head}</b><ul>`+all.map(([k,t])=>`<li><b>${k}</b> ${t}</li>`).join("")+`</ul>`; };
+}
+
 /* ---------- 未识别写法提示 ---------- */
 function showUnknown(){
   const badge=document.getElementById("srcBadge");
@@ -540,6 +614,7 @@ function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
 function refresh(){
   S.off=null;
+  renderLint();
   showUnknown();
   sizeSeq();
   drawSeq(); drawScene(S.playing?0:1); updateFooter();
@@ -550,7 +625,7 @@ function refresh(){
 
 function loadObject(u){
   if(!u || !u.mermaid) return;
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${String(u.title||"").replace(/^UC-\d{2}\s*/,"")}`;
   if(S.steps.length){ S.i=0; }
@@ -564,7 +639,7 @@ window.addEventListener("message", (ev)=>{
 });
 function loadUC(code){
   const u=DATA.ucs.find(x=>x.uc===code)||DATA.ucs[0];
-  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
+  S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
@@ -597,7 +672,7 @@ function ucFromSource(mermaid, title, code){
 function loadFromSource(mermaid, title, code){
   const u=ucFromSource(mermaid, title, code);
   S.uc=u;
-  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.unknown=parsed.unknown||[];
+  const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
   S.i=0; S.playing=false;
   document.getElementById("play").textContent="▶ 播放";
   const tt=title||"当前记录";
