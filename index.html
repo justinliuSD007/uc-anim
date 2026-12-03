@@ -212,13 +212,15 @@ function icon(p,kind,x,y,scale=1){
 }
 
 ﻿const BOX_TINTS=[["#EEF2FC","#B9C6E6"],["#F3F0FA","#C9BEE4"],["#EDF6F4","#AED4CC"],["#FDF3EC","#E5C4AC"]];
-const SEQ_TOP=112, SEQ_BOT=690, ROW_H=46;
+const SEQ_TOP=104, SEQ_BOT=706, ROW_H=34;
 function drawSeq(){
   const svg=document.getElementById("seq"); svg.innerHTML="";
   const {xs,W}=layoutSeq();
   const pad=26, now=S.i;
   const rowsVisible=Math.max(1,Math.floor((SEQ_BOT-SEQ_TOP)/ROW_H));
-  const offset=Math.max(0,now-(rowsVisible-1));
+  const maxOff=Math.max(0,S.steps.length-rowsVisible);
+  const autoOff=Math.max(0,now-(rowsVisible-1));
+  const offset=(S.off===null||S.off===undefined)?autoOff:Math.max(0,Math.min(maxOff,S.off));
   S.boxes.forEach((b,bi)=>{
     const mem=b.members.filter(a=>xs[a]!==undefined);
     if(!mem.length) return;
@@ -252,7 +254,7 @@ function drawSeq(){
   for(let i=offset;i<=now;i++){
     const st=S.steps[i]; if(!st) continue;
     const y=yOf(i), isNow=(i===now);
-    if(isNow) el("rect",{x:pad+4,y:y-ROW_H/2+3,width:W-pad*2-8,height:ROW_H-6,rx:4,fill:"#F3F1FA",opacity:0.9},g);
+
     const color=isNow?"#AB3E90":"#4b5563";
     if(st.kind==="msg"){
       const x1=xs[st.frm]??120, x2=xs[st.to]??W-120;
@@ -267,7 +269,12 @@ function drawSeq(){
       const cx0=Math.min(x1,x2)+(x1===x2?74:16);
       el("circle",{cx:cx0-6,cy:y+13,r:7.5,fill:isNow?"#AB3E90":"#9aa3b2"},g);
       text(g,cx0-6,y+16.5,String(st.num),8.5,"#fff","middle","700");
-      text(g,cx0+6,y-7,(st.text||"")+(st.code?"（"+st.code+"）":""),11.8,color,"start",isNow?"700":"400");
+      const lbl=(st.text||"")+(st.code?"（"+st.code+"）":"");
+      if(isNow){
+        const wpx=lbl.length*11.6+10;
+        el("rect",{x:cx0+3,y:y-19,width:wpx,height:20,rx:5,fill:"#F6E8F3"},g);
+      }
+      text(g,cx0+6,y-7,lbl,11.8,color,"start",isNow?"700":"400");
     }else if(st.kind==="note"){
       el("rect",{x:pad+36,y:y-15,width:W-pad*2-72,height:30,rx:3,fill:isNow?"#FFF8E6":"#FFFDF6",stroke:"#C9A227","stroke-width":1},g);
       text(g,pad+46,y+4,"Note  "+st.text,11.5,"#6b5a12","start","400");
@@ -411,6 +418,7 @@ function play(){ if(S.i>=S.steps.length-1) S.i=-1; S.playing=true; stepStart=0;
 function pause(){ S.playing=false; cancelAnimationFrame(raf);
   document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
 function refresh(){
+  S.off=null;
   drawSeq(); drawScene(S.playing?0:1); updateFooter();
   const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
   if(seek){ seek.max=String(Math.max(1,S.steps.length)); seek.value=String(S.i+1); }
