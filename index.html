@@ -547,7 +547,7 @@ function applyUC(code){
 async function initBase(){
   let sdk=null;
   try{
-    sdk = await import("https://esm.sh/@lark-base-open/js-sdk@0.9.0");
+    sdk = await import("./vendor/base-sdk.mjs");
   }catch(e){ return; }
   const { bitable } = sdk;
   const base = bitable.base;
