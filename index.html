@@ -182,12 +182,15 @@ const SYSTEM=["机队服务站","高域云服务器","维护升级终端","局�
 function sceneModel(){
   const pos={}; let g=0, s=0, sy=0;
   const A6ALIAS=(S.parts.find(p=>p.name==="GAC-A6")||{}).alias||"A6";
+  const groundAt=i=>({x:86+(i%6)*118,y:612-Math.floor(i/6)*74,t:"person"});
+  const seatAt=i=>({x:96+(i%4)*140,y:466-Math.floor(i/4)*66,t:"person"});
+  const sysAt=i=>({x:790-Math.floor(i/4)*112,y:432+(i%4)*84,t:"system"});
   S.parts.forEach(p=>{
     if(p.name==="GAC-A6"){ pos[p.alias]={x:520,y:165,t:"air",alias:p.alias}; return; }
-    if(GROUND.includes(p.name)){ pos[p.alias]={x:90+g++*112,y:600,t:"person"}; return; }
-    if(SEAT.includes(p.name)){ pos[p.alias]={x:90+s++*115,y:470,t:"person"}; return; }
-    if(SYSTEM.includes(p.name)){ pos[p.alias]={x:790,y:440+sy++*86,t:"system"}; return; }
-    pos[p.alias]={x:86+g++*116,y:606,t:"person"};
+    if(GROUND.includes(p.name)){ pos[p.alias]=groundAt(g++); return; }
+    if(SEAT.includes(p.name)){ pos[p.alias]=seatAt(s++); return; }
+    if(SYSTEM.includes(p.name)){ pos[p.alias]=sysAt(sy++); return; }
+    pos[p.alias]=groundAt(g++);
   });
   return {pos,A6ALIAS};
 }
@@ -300,6 +303,15 @@ function drawSeq(){
   }
 }
 
+/* ---------- 行为分类配色 ---------- */
+function actColor(t){
+  if(/判定|决策|确定|选择|确认|决定/.test(t)) return "#6A3FA0";
+  if(/记录|登记|存档|归档|写入|更新|生成|编制/.test(t)) return "#0F766E";
+  if(/检查|核对|校验|验证|自检|检测|识别|监控/.test(t)) return "#1450A0";
+  if(/执行|启动|建立|完成|处置|调整|恢复|释放|解除/.test(t)) return "#2E7D32";
+  return "#5A6473";
+}
+
 /* ---------- 分支上下文 ---------- */
 function branchContext(i){
   const bs=(S.blocks||[]).filter(b=>i>=b.start && i<=b.end);
@@ -389,6 +401,21 @@ function drawScene(progress){
   el("path",{d:`M ${gs.x-14} ${gs.y-18} a 19 19 0 0 1 28 0`,stroke:"#B9BEE0","stroke-width":1.1,fill:"none"},svg);
   text(svg,gs.x,gs.y+34,"遥控站",10.5,"#42469A","middle","700");
 
+  // ACT 动作气泡（自消息＝某主体执行的行为）
+  if(st && st.kind==="msg" && st.frm===st.to){
+    const host = isA6(st.frm) ? ac : pos[st.frm];
+    if(host){
+      const txt=(st.text||"").slice(0,16);
+      const col=actColor(txt);
+      const bw=Math.max(88,txt.length*13+22), bh=28;
+      const bx=Math.min(W-12-bw, Math.max(12, host.x-bw/2));
+      const by=host.y-(st.frm===A6ALIAS?96:74);
+      el("path",{d:"M "+(host.x-6)+" "+(by+bh)+" L "+(host.x+6)+" "+(by+bh)+" L "+host.x+" "+(by+bh+9)+" Z",fill:col,opacity:0.9},svg);
+      el("rect",{x:bx,y:by,width:bw,height:bh,rx:14,fill:"#fff",stroke:col,"stroke-width":2},svg);
+      el("circle",{cx:bx+13,cy:by+bh/2,r:4.5,fill:col},svg);
+      text(svg,bx+24,by+18,txt,12.5,col,"start","700");
+    }
+  }
   // 数据包
   if(st&&st.kind==="msg"){
     const from=pos[st.frm], to=pos[st.to];
