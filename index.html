@@ -523,7 +523,8 @@ function loadFromSource(mermaid, title, code){
   const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[];
   S.i=0; S.playing=false;
   document.getElementById("play").textContent="▶ 播放";
-  document.getElementById("title").textContent=(code?code+" ":"")+(title||"当前记录");
+  const tt=title||"当前记录";
+  document.getElementById("title").textContent=(code && tt.indexOf(code)<0) ? (code+" "+tt) : tt;
   const badge=document.getElementById("srcBadge");
   if(badge){ badge.textContent="记录「时序图源码」"; badge.className="rec"; }
   refresh();
