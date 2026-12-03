@@ -15,7 +15,7 @@ if (-not (Test-Path $dest)) { throw "找不到小组件工程：$dest" }
 
 Write-Output "[1/4] 同步内容到小组件工程"
 Copy-Item (Join-Path $web "index.html") $dest -Force
-foreach ($sub in @("data", "assets")) {
+foreach ($sub in @("data", "assets", "vendor")) {
   $s = Join-Path $web $sub
   if (Test-Path $s) {
     $d = Join-Path $dest $sub
