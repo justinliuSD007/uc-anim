@@ -167,25 +167,56 @@ function icon(p,kind,x,y,scale=1){
 }
 
 /* ---------- 渲染：时序 ---------- */
+function blockRanges(steps){
+  const out=[], stack=[];
+  steps.forEach((st,i)=>{
+    if(st.kind==="block"){ const b={start:i,end:i,type:st.type,guard:st.guard,elses:[]}; out.push(b); stack.push(b); }
+    else if(st.kind==="else"){ const b=stack[stack.length-1]; if(b) b.elses.push(i); }
+    else if(st.kind==="blockend"){ const b=stack.pop(); if(b) b.end=i; }
+  });
+  return out;
+}
 function drawSeq(){
   const svg=document.getElementById("seq"); svg.innerHTML="";
   const {xs,W,L,R}=layoutSeq();
-  const rows=10, y0=150, rowH=46;
-  // 参与方
+  const rows=10, rowH=46;
   S.parts.forEach(p=>{
     const cx=xs[p.alias], w=Math.max(52,Math.min(150,p.name.length*12+22));
     el("rect",{x:cx-w/2,y:20,width:w,height:38,rx:8,fill:"#deebfc",stroke:"#6e8cbe","stroke-width":1.5},svg);
     text(svg,cx,45,p.name,12.5,"#14305a","middle","700");
     el("line",{x1:cx,y1:58,x2:cx,y2:660,stroke:"#aab4c3","stroke-width":1.5},svg);
   });
-  // 可视窗口
-  const now=S.i;
-  const from=Math.max(0,now-rows+1);
+  const now=S.i, from=Math.max(0,now-rows+1);
   const shown=S.steps.slice(from,now+1);
   const baseY=660-(shown.length-1)*rowH;
+  const yOf=i=> baseY+(i-from)*rowH;
+  const vis=i=> i>=from && i<=now;
+
+  // 分支框（先画，作为背景）
+  for(const b of blockRanges(S.steps)){
+    if(!vis(b.start) && !vis(b.end)) continue;
+    const y1=yOf(Math.max(b.start,from))-18;
+    const y2=yOf(Math.min(b.end,now))+18;
+    const active = now>=b.start && now<=b.end;
+    const stroke = active ? "#AB3E90" : "#c9ccd4";
+    el("rect",{x:26,y:y1,width:W-52,height:Math.max(40,y2-y1),rx:4,fill:"none",stroke,"stroke-width":active?2:1.2},svg);
+    const tabW=Math.max(90,(b.type.length+b.guard.length)*12+22);
+    el("rect",{x:26,y:y1,width:tabW,height:22,rx:3,fill:active?"#F3F1FA":"#f4f5f7",stroke,"stroke-width":active?1.6:1},svg);
+    text(svg,32,y1+16,b.type,12,active?"#AB3E90":"#5a6473","start","700");
+    text(svg,32+b.type.length*7+8,y1+16,b.guard,12,active?"#AB3E90":"#5a6473","start","400");
+    for(const ei of b.elses){
+      if(!vis(ei)) continue;
+      const ye=yOf(ei);
+      el("line",{x1:26,y1:ye,x2:W-26,y2:ye,stroke,"stroke-width":1,"stroke-dasharray":"6 4"},svg);
+      text(svg,32,ye-7,"else "+S.steps[ei].guard,12,active?"#AB3E90":"#5a6473","start","400");
+    }
+  }
+
+  // 消息与注释
   shown.forEach((st,k)=>{
-    const y=baseY+k*rowH, isNow=(from+k)===now;
-    if(isNow) el("rect",{x:16,y:y-22,width:W-32,height:44,rx:4,fill:"#F3F1FA"},svg);
+    const i=from+k, y=yOf(i), isNow=(i===now);
+    if(st.kind!=="msg" && st.kind!=="note") return;
+    if(isNow) el("rect",{x:18,y:y-22,width:W-36,height:44,rx:4,fill:"#fff4f8"},svg);
     const color=isNow?"#AB3E90":"#5a6473";
     if(st.kind==="msg"){
       const x1=xs[st.frm]??L, x2=xs[st.to]??R;
@@ -199,22 +230,12 @@ function drawSeq(){
         el("polygon",{points:`${x2},${y} ${x2-11*dir},${y-5} ${x2-11*dir},${y+5}`,fill:color},svg);
         text(svg,Math.min(x1,x2)+12,y-8,(st.text||"")+(st.code?`（${st.code}）`:""),12.5,color,"start",isNow?"700":"400");
       }
-    }else if(st.kind==="note"){
-      el("rect",{x:40,y:y-16,width:W-80,height:32,rx:4,fill:isNow?"#fff4d6":"#fff",stroke:color,"stroke-width":isNow?2:1},svg);
+    }else{
+      el("rect",{x:40,y:y-16,width:W-80,height:32,rx:4,fill:isNow?"#fff4f8":"#fff",stroke:color,"stroke-width":isNow?2:1},svg);
       text(svg,54,y+5,"Note  "+st.text,12.5,color,"start","400");
-    }else if(st.kind==="block"){
-      el("rect",{x:26,y:y-18,width:W-52,height:36,rx:4,fill:"none",stroke:color,"stroke-width":isNow?2.4:1},svg);
-      text(svg,40,y+5,`${st.type} ${st.guard}`,12.5,color,"start","700");
-    }else if(st.kind==="else"){
-      el("line",{x1:26,y1:y,x2:W-26,y2:y,stroke:color,"stroke-width":1.4,"stroke-dasharray":"4 4"},svg);
-      text(svg,40,y-6,"else "+st.guard,12.5,color,"start","400");
-    }else if(st.kind==="blockend"){
-      el("line",{x1:26,y1:y,x2:W-26,y2:y,stroke:color,"stroke-width":1.4},svg);
-      text(svg,40,y-6,"end（"+st.type+"）",11.5,color,"start","400");
     }
   });
 }
-
 /* ---------- 渲染：场景 ---------- */
 function drawScene(progress){
   const svg=document.getElementById("scene"); svg.innerHTML="";
