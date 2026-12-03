@@ -1,0 +1,6 @@
+{
+  "setting": { "es6": true, "minified": true },
+  "appid": "cli_ab9a592ac5f85d3f",
+  "projectname": "uc-anim",
+  "blocks": ["block/index"]
+}

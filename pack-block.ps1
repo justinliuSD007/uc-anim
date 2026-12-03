@@ -1,0 +1,65 @@
+﻿param(
+  [Parameter(Mandatory=$true)][string]$Version,
+  [string]$Note = "内容更新",
+  [switch]$SkipUpload
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$web  = Join-Path $root "web"
+$block = Join-Path $root "block"
+$dest = Join-Path $block "src\block"
+
+if (-not (Test-Path $web)) { throw "找不到内容目录：$web" }
+if (-not (Test-Path $dest)) { throw "找不到小组件工程：$dest" }
+
+Write-Output "[1/4] 同步内容到小组件工程"
+Copy-Item (Join-Path $web "index.html") $dest -Force
+foreach ($sub in @("data", "assets")) {
+  $s = Join-Path $web $sub
+  if (Test-Path $s) {
+    $d = Join-Path $dest $sub
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
+    Copy-Item "$s\*" $d -Force -Recurse
+  }
+}
+
+Write-Output "[2/4] 清理 JSON 的 BOM"
+Get-ChildItem $block -Recurse -File -Filter *.json | ForEach-Object {
+  $t = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
+  [System.IO.File]::WriteAllText($_.FullName, $t, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+Write-Output "[3/4] 检查包体积"
+$size = (Get-ChildItem $block -Recurse -File | Measure-Object Length -Sum).Sum
+$mb = [math]::Round($size / 1MB, 2)
+Write-Output "      当前 $mb MB（上限 10 MB）"
+if ($mb -gt 10) { throw "包体积超限：$mb MB" }
+
+if ($SkipUpload) {
+  Write-Output "[4/4] 已跳过上传（-SkipUpload）"
+  exit 0
+}
+
+Write-Output "[4/4] 上传版本 $Version"
+$opdev = Join-Path $env:APPDATA "npm\opdev.cmd"
+if (-not (Test-Path $opdev)) { throw "找不到 opdev，请先 npm i -g @lark-opdev/cli 或安装开发者工具" }
+
+Push-Location $block
+try {
+  $log = Join-Path $env:TEMP "opdev-upload-$Version.log"
+  Remove-Item $log -ErrorAction SilentlyContinue
+  & cmd /c "`"$opdev`" upload .\src -t block -v $Version -d `"$Note`" > `"$log`" 2>&1"
+  $out = Get-Content $log -Raw -ErrorAction SilentlyContinue
+  $clean = ($out -replace "Loading", "").Trim()
+  Write-Output $clean
+  if ($clean -match "Upload succeed") {
+    Write-Output ""
+    Write-Output "上传成功。下一步去后台配置版本与图标："
+    Write-Output "  https://open.feishu.cn/app/cli_ab9a592ac5f85d3f/blocks/"
+  } else {
+    throw "上传失败，详见日志：$log"
+  }
+} finally {
+  Pop-Location
+}

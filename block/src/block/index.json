@@ -1,0 +1,13 @@
+{
+  "blockTypeID": "blk_6b10e53764c08d30c26b22a1",
+  "blockRenderType": "offlineWeb",
+  "offlineWebConfig": {
+    "main_url": "/block/index.html"
+  },
+  "useStartLoading": false,
+  "darkmode": false,
+  "showFrame": false,
+  "schema": {
+    "sourceData": { "type": "object", "properties": {} }
+  }
+}
