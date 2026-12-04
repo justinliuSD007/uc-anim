@@ -468,19 +468,17 @@ function drawScene(progress){
   const SEAT = ["操控员", "签派员", "飞行主管", "机队仓库管理"];
   const SYSTEM = ["机队服务站", "高域云服务器", "维护升级终端", "局方", "维修系统", "航材备件管理系统", "空域属地管理方", "空域管理平台（UOM）", "气象服务系统", "导航服务系统"];
 
-  const nodes = {}; let pi = 0, yi = 0;
-  const people = S.parts.filter(p => p.name !== "GAC-A6" && !SYSTEM.includes(p.name));
-  const rows = people.length > 4 ? 2 : 1;
-  people.forEach((p, i) => {
-    const row = rows === 2 ? (i % 2) : 0;
-    const col = Math.floor(i / (rows === 2 ? 2 : 1));
-    const x = -2.3 + col * 1.15 - row * 0.35;
-    const y = 3.55 - row * 1.55;
-    nodes[p.alias] = { x, y, z: 0, t: "person" };
-  });
-  S.parts.filter(p => SYSTEM.includes(p.name)).forEach(p => {
-    nodes[p.alias] = { x: 1.05 + (yi % 2) * 1.05, y: -1.35 - Math.floor(yi / 2) * 1.05, z: 0, t: "system" };
-    yi++;
+  const nodes = {};
+  const RING = 2.55;
+  const others = S.parts.filter(p => p.name !== "GAC-A6");
+  const cnt = others.length;
+  others.forEach((p, i) => {
+    // 从左侧（主执行者）开始顺时针铺开
+    const a = Math.PI + i * (Math.PI * 2 / Math.max(cnt, 1));
+    nodes[p.alias] = {
+      x: RING * Math.cos(a), y: RING * Math.sin(a) * 0.78, z: 0,
+      t: SYSTEM.includes(p.name) ? "system" : "person"
+    };
   });
 
   // 地面渐隐（插到内容层之下）
@@ -505,7 +503,7 @@ function drawScene(progress){
   });
 
   // GAC-A6：中央高台，航空器在上、遥控站在台前
-  const a6x = 0.05, a6y = -0.55;
+  const a6x = 0, a6y = 0;
   isoPlatform(grid, a6x, a6y, 0.34, 0.28, 0.07, { top: "#EEF1FC", left: "#D3D8F0", right: "#C2C8E9", edge: "#A6ABD6" });
   const a6base = iso(a6x, a6y, 0.07);
   const acPt = { x: a6base.x, y: a6base.y - 150 };
@@ -549,13 +547,14 @@ function drawScene(progress){
     const s = isA6(st.frm) ? gsPt : (nodes[st.frm] ? nodes[st.frm].pt : null);
     const t2 = isA6(st.to) ? gsPt : (nodes[st.to] ? nodes[st.to].pt : null);
     if (s && t2 && st.frm !== st.to){
-      // 弧顶抬到场景最高元素之上，避免跨越其他主体
-      const allTop = Object.keys(nodes).map(a => nodes[a].pt.y)
-        .concat([acPt.y - 40, gsPt.y - 40, a6base.y]);
-      const topY = Math.min(...allTop) - 84;
-      const mx = (s.x + t2.x) / 2;
-      const apexY = Math.min(topY, Math.min(s.y, t2.y) - 70);
-      const my = 2 * apexY - 0.5 * ((s.y - 18) + (t2.y - 18));
+      // 走线：以场景中心为参考，向圈外方向鼓出，绕开所有节点
+      const CC = { x: a6base.x, y: a6base.y - 30 };
+      const midx = (s.x + t2.x) / 2 - CC.x;
+      const midy = (s.y + t2.y) / 2 - CC.y;
+      const len = Math.max(1, Math.hypot(midx, midy));
+      const bulge = 1.55;
+      const mx = CC.x + midx * bulge;
+      const my = CC.y + midy * bulge;
       el("path", {
         d: `M ${s.x} ${s.y - 18} Q ${mx} ${my} ${t2.x} ${t2.y - 18}`,
         fill: "none",
