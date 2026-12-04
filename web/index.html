@@ -339,14 +339,26 @@ function drawSeq(){
   }
 }
 
-/* ---------- 行为分类配色 ---------- */
-function actColor(t){
-  if(/判定|决策|确定|选择|确认|决定/.test(t)) return "#6A3FA0";
-  if(/记录|登记|存档|归档|写入|更新|生成|编制/.test(t)) return "#0F766E";
-  if(/检查|核对|校验|验证|自检|检测|识别|监控/.test(t)) return "#1450A0";
-  if(/执行|启动|建立|完成|处置|调整|恢复|释放|解除/.test(t)) return "#2E7D32";
-  return "#5A6473";
+/* ---------- 行为分类配色 ----------
+   行为按动词归为五类，颜色固定在画布图例中展示：
+   判定（紫）  判定 / 决策 / 确定 / 选择 / 确认 / 决定
+   记录（青）  记录 / 登记 / 存档 / 归档 / 写入 / 更新 / 生成 / 编制
+   检查（蓝）  检查 / 核对 / 校验 / 验证 / 自检 / 检测 / 识别 / 监控
+   执行（绿）  执行 / 启动 / 建立 / 完成 / 处置 / 调整 / 恢复 / 释放 / 解除
+   其他（灰）  未命中以上动词的行为
+--------------------------------------- */
+const ACT_CLASSES = [
+  { key: "判定", color: "#6A3FA0", re: /判定|决策|确定|选择|确认|决定/ },
+  { key: "记录", color: "#0F766E", re: /记录|登记|存档|归档|写入|更新|生成|编制/ },
+  { key: "检查", color: "#1450A0", re: /检查|核对|校验|验证|自检|检测|识别|监控/ },
+  { key: "执行", color: "#2E7D32", re: /执行|启动|建立|完成|处置|调整|恢复|释放|解除/ }
+];
+const ACT_OTHER = { key: "其他", color: "#5A6473" };
+function actClass(t){
+  for (const c of ACT_CLASSES) if (c.re.test(t)) return c;
+  return ACT_OTHER;
 }
+function actColor(t){ return actClass(t).color; }
 
 /* ---------- 分支上下文 ---------- */
 function branchContext(i){
@@ -588,6 +600,20 @@ function drawScene(progress){
       text(root, bx + 22, by + 18, txt, 12, col, "start", "700");
     }
   }
+
+  // 图例（行为分类）
+  (function legend(){
+    const items = ACT_CLASSES.concat([ACT_OTHER]);
+    const bw = 150, bh = 16 + items.length * 17;
+    const bx = 16, by = H - bh - 18;
+    el("rect", { x: bx, y: by, width: bw, height: bh, rx: 8, fill: "#FFFFFF", opacity: 0.94, stroke: "#E1E6F0" }, svg);
+    text(svg, bx + 10, by + 14, "行为分类", 10.5, "#7C879B", "start", "700");
+    items.forEach((c, i) => {
+      const y = by + 28 + i * 17;
+      el("circle", { cx: bx + 15, cy: y - 4, r: 4.5, fill: c.color }, svg);
+      text(svg, bx + 26, y, c.key, 10.5, "#3F4A5C", "start", "600");
+    });
+  })();
 
   // 分镜层
   const bc = branchContext(S.i);
