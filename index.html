@@ -601,18 +601,40 @@ function drawScene(progress){
     }
   }
 
-  // 图例（行为分类）
+  // 图例：行为分类 / 分支类型 / 消息线型
   (function legend(){
-    const items = ACT_CLASSES.concat([ACT_OTHER]);
-    const bw = 150, bh = 16 + items.length * 17;
-    const bx = 16, by = H - bh - 18;
-    el("rect", { x: bx, y: by, width: bw, height: bh, rx: 8, fill: "#FFFFFF", opacity: 0.94, stroke: "#E1E6F0" }, svg);
-    text(svg, bx + 10, by + 14, "行为分类", 10.5, "#7C879B", "start", "700");
-    items.forEach((c, i) => {
-      const y = by + 28 + i * 17;
-      el("circle", { cx: bx + 15, cy: y - 4, r: 4.5, fill: c.color }, svg);
-      text(svg, bx + 26, y, c.key, 10.5, "#3F4A5C", "start", "600");
+    const beh = ACT_CLASSES.concat([ACT_OTHER]);
+    const br = [
+      { key: "alt 异常分支", color: "#A33B57" },
+      { key: "else 另一分支", color: "#42469A" },
+      { key: "opt 可选分支", color: "#5B63B8" },
+      { key: "loop 循环段", color: "#2E7D32" }
+    ];
+    const bw = 292, bh = 132;
+    const bx = 16, by = H - bh - 16;
+    el("rect", { x: bx, y: by, width: bw, height: bh, rx: 10, fill: "#FFFFFF", opacity: 0.95, stroke: "#E1E6F0" }, svg);
+    text(svg, bx + 12, by + 16, "图例", 10.5, "#7C879B", "start", "700");
+    // 左列：行为分类
+    text(svg, bx + 12, by + 34, "行为分类", 10, "#9AA3B5", "start", "600");
+    beh.forEach((c, i) => {
+      const y = by + 50 + i * 15;
+      el("circle", { cx: bx + 17, cy: y - 3.5, r: 4.2, fill: c.color }, svg);
+      text(svg, bx + 27, y, c.key, 10.5, "#3F4A5C", "start", "600");
     });
+    // 右列：分支类型
+    const rx2 = bx + 118;
+    text(svg, rx2, by + 34, "分支类型", 10, "#9AA3B5", "start", "600");
+    br.forEach((c, i) => {
+      const y = by + 50 + i * 15;
+      el("rect", { x: rx2 + 2, y: y - 8, width: 12, height: 9, rx: 2, fill: "none", stroke: c.color, "stroke-width": 1.6, "stroke-dasharray": "3 2" }, svg);
+      text(svg, rx2 + 19, y, c.key, 10.5, "#3F4A5C", "start", "600");
+    });
+    // 底部：线型
+    const ly = by + 106;
+    el("line", { x1: rx2, y1: ly, x2: rx2 + 26, y2: ly, stroke: "#42469A", "stroke-width": 2.4 }, svg);
+    text(svg, rx2 + 32, ly + 4, "请求（实线）", 10.5, "#3F4A5C", "start", "600");
+    el("line", { x1: rx2, y1: ly + 16, x2: rx2 + 26, y2: ly + 16, stroke: "#9AA3C7", "stroke-width": 2, "stroke-dasharray": "7 5" }, svg);
+    text(svg, rx2 + 32, ly + 20, "响应（虚线）", 10.5, "#3F4A5C", "start", "600");
   })();
 
   // 分镜层
