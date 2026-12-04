@@ -578,13 +578,14 @@ function drawScene(progress){
     if (host){
       const txt = (st.text || "").slice(0, 14);
       const col = actColor(txt);
-      const bw = Math.max(92, txt.length * 13 + 24), bh = 30;
+      const bw = Math.max(86, txt.length * 12 + 22), bh = 27;
       const bx = Math.min(W - 14 - bw, Math.max(14, host.x - bw / 2));
-      const by = host.y - (isA6(st.frm) ? 120 : 96);
-      el("path", { d: `M ${host.x - 7} ${by + bh} L ${host.x + 7} ${by + bh} L ${host.x} ${by + bh + 10} Z`, fill: col, opacity: 0.92 }, root);
-      el("rect", { x: bx, y: by, width: bw, height: bh, rx: 15, fill: "#fff", stroke: col, "stroke-width": 2 }, root);
-      el("circle", { cx: bx + 14, cy: by + bh / 2, r: 5, fill: col }, root);
-      text(root, bx + 26, by + 20, txt, 12.5, col, "start", "700");
+      const by = host.y - (isA6(st.frm) ? 96 : 62);
+      // 引线：气泡底 → 主体
+      el("line", { x1: host.x, y1: host.y - 26, x2: host.x, y2: by + bh, stroke: col, "stroke-width": 1.2, "stroke-dasharray": "3 3", opacity: 0.55 }, root);
+      el("rect", { x: bx, y: by, width: bw, height: bh, rx: 13, fill: "#fff", stroke: col, "stroke-width": 1.8 }, root);
+      el("circle", { cx: bx + 12, cy: by + bh / 2, r: 4.5, fill: col }, root);
+      text(root, bx + 22, by + 18, txt, 12, col, "start", "700");
     }
   }
 
