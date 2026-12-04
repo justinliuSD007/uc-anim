@@ -406,27 +406,27 @@ function isoGrid(g, W, H){
   }
 }
 
-/* 人物：头 + 身体 */
+/* 人物：投影 + 头 + 肩 + 身体 */
 function isoPerson(g, p, c){
   const col = c || "#3D4B66";
-  el("circle", { cx: p.x, cy: p.y - 34, r: 9, fill: col }, g);
-  poly(g, [
-    { x: p.x - 12, y: p.y - 22 },
-    { x: p.x + 12, y: p.y - 22 },
-    { x: p.x + 9, y: p.y - 2 },
-    { x: p.x - 9, y: p.y - 2 }
-  ], col);
+  el("ellipse", { cx: p.x, cy: p.y + 2, rx: 15, ry: 5, fill: "#B9C4D8", opacity: 0.45 }, g);
+  el("circle", { cx: p.x, cy: p.y - 40, r: 8.5, fill: col }, g);
+  el("path", { d: `M ${p.x - 13} ${p.y - 26} q 13 -8 26 0 l 2 12 q -15 6 -30 0 z`, fill: col }, g);
+  el("path", { d: `M ${p.x - 9} ${p.y - 14} q 9 -4 18 0 l 1 14 q -10 4 -20 0 z`, fill: col, opacity: 0.92 }, g);
 }
 
-/* 航空器：机体 + 四旋翼 */
+/* 航空器：机体 + 机臂 + 旋翼盘 + 舱盖 */
 function isoAircraft(g, p, accent){
   const col = accent || "#42469A";
-  el("ellipse", { cx: p.x, cy: p.y + 2, rx: 30, ry: 11, fill: "#DCE4F3", opacity: 0.9 }, g);
-  el("rect", { x: p.x - 20, y: p.y - 10, width: 40, height: 14, rx: 7, fill: col }, g);
-  [[-22, -16], [22, -16], [-22, 10], [22, 10]].forEach(([dx, dy]) => {
-    el("line", { x1: p.x, y1: p.y - 4, x2: p.x + dx, y2: p.y + dy, stroke: col, "stroke-width": 2 }, g);
-    el("ellipse", { cx: p.x + dx, cy: p.y + dy, rx: 13, ry: 4, fill: "#9DA9C6" }, g);
+  el("ellipse", { cx: p.x, cy: p.y + 30, rx: 34, ry: 10, fill: "#C3CEE4", opacity: 0.35 }, g);
+  [[-26, -14], [26, -14], [-26, 12], [26, 12]].forEach(([dx, dy]) => {
+    el("line", { x1: p.x, y1: p.y - 2, x2: p.x + dx, y2: p.y + dy, stroke: col, "stroke-width": 2.4, "stroke-linecap": "round" }, g);
+    el("ellipse", { cx: p.x + dx, cy: p.y + dy, rx: 14, ry: 4.4, fill: "#AAB6D0" }, g);
+    el("ellipse", { cx: p.x + dx, cy: p.y + dy - 1.2, rx: 11, ry: 2.6, fill: "#D6DEEC" }, g);
   });
+  el("rect", { x: p.x - 21, y: p.y - 9, width: 42, height: 15, rx: 7.5, fill: col }, g);
+  el("ellipse", { cx: p.x, cy: p.y - 7, rx: 12, ry: 5.5, fill: "#B9C2E8" }, g);
+  el("circle", { cx: p.x + 15, cy: p.y - 1, r: 2.4, fill: "#E8B04B" }, g);
 }
 
 /* 遥控站：底座 + 天线 */
@@ -439,9 +439,18 @@ function isoAntenna(g, p, col){
   el("path", { d: `M ${p.x - 12} ${p.y - 46} a 15 15 0 0 1 24 0`, stroke: "#B9BEE0", "stroke-width": 1.4, fill: "none" }, g);
 }
 
+let SCENE_W = 900, SCENE_H = 720;
+function sizeScene(){
+  const box = document.getElementById("right").getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  SCENE_W = 900;
+  SCENE_H = Math.max(520, Math.round(900 * box.height / box.width));
+  const svg = document.getElementById("scene");
+  svg.setAttribute("viewBox", `0 0 ${SCENE_W} ${SCENE_H}`);
+}
 function drawScene(progress){
   const svg = document.getElementById("scene"); svg.innerHTML = "";
-  const W = 900, H = 720;
+  const W = SCENE_W, H = SCENE_H;
   const U = ISO_U, CX = ISO_CX, CY = ISO_CY;
 
   // 背景（浅色矩阵网格）
@@ -458,12 +467,15 @@ function drawScene(progress){
   const SEAT = ["操控员", "签派员", "飞行主管", "机队仓库管理"];
   const SYSTEM = ["机队服务站", "高域云服务器", "维护升级终端", "局方", "维修系统", "航材备件管理系统", "空域属地管理方", "空域管理平台（UOM）", "气象服务系统", "导航服务系统"];
 
-  const nodes = {}; let gi = 0, si = 0, yi = 0;
+  const nodes = {}; let pi = 0, yi = 0;
   S.parts.forEach(p => {
     if (p.name === "GAC-A6") return;
-    if (SEAT.includes(p.name)) { nodes[p.alias] = { x: -2.4 + si * 1.35, y: 1.9, z: 0, t: "person" }; si++; return; }
-    if (SYSTEM.includes(p.name)) { nodes[p.alias] = { x: 2.35, y: -2.5 + yi * 1.35, z: 0, t: "system" }; yi++; return; }
-    nodes[p.alias] = { x: -2.9 + gi * 1.2, y: 3.9, z: 0, t: "person" }; gi++;
+    if (SYSTEM.includes(p.name)) {
+      nodes[p.alias] = { x: 1.35 + (yi % 2) * 0.95, y: -2.35 + Math.floor(yi / 2) * 0.95, z: 0, t: "system" };
+      yi++; return;
+    }
+    nodes[p.alias] = { x: -2.55 + pi * 1.08, y: 3.05, z: 0, t: "person" };
+    pi++;
   });
 
   // 平台
@@ -474,7 +486,7 @@ function drawScene(progress){
   });
 
   // GAC-A6：中央高台，航空器在上、遥控站在台前
-  const a6x = 0.15, a6y = -1.25;
+  const a6x = 0.05, a6y = -0.55;
   isoPlatform(grid, a6x, a6y, 0.34, 0.28, 0.07, { top: "#EEF1FC", left: "#D3D8F0", right: "#C2C8E9", edge: "#A6ABD6" });
   const a6base = iso(a6x, a6y, 0.07);
   const acPt = { x: a6base.x, y: a6base.y - 150 };
@@ -488,9 +500,14 @@ function drawScene(progress){
     const active = st && st.kind === "msg" && (st.frm === a || st.to === a);
     if (active) el("ellipse", { cx: pt.x, cy: pt.y + 6, rx: 42, ry: 16, fill: "#AB3E90", opacity: 0.10 }, grid);
     if (n.t === "system") {
-      isoBox(grid, n.x, n.y, 0.06, 0.13, 0.13, 0.40,
-        { top: "#FFFFFF", left: "#D9E3F6", right: "#C2D2EE", edge: "#91A7CA" });
-      el("circle", { cx: pt.x, cy: pt.y - 52, r: 3, fill: active ? "#AB3E90" : "#9DB2D6" }, grid);
+      isoBox(grid, n.x, n.y, 0.06, 0.14, 0.14, 0.44,
+        { top: "#FFFFFF", left: "#DCE6F8", right: "#C4D4F0", edge: "#93A9CC" });
+      // 前面板：三条通风槽 + 指示灯
+      for (let k = 1; k <= 3; k++){
+        const yy = pt.y - 12 - k * 9;
+        el("line", { x1: pt.x - 10, y1: yy, x2: pt.x + 8, y2: yy + 4, stroke: "#A9BCDA", "stroke-width": 1.6 }, grid);
+      }
+      el("circle", { cx: pt.x + 11, cy: pt.y - 40, r: 2.4, fill: active ? "#AB3E90" : "#7FD3A8" }, grid);
     } else {
       isoPerson(grid, { x: pt.x, y: pt.y - 12 }, active ? "#AB3E90" : "#3D4B66");
     }
@@ -575,7 +592,7 @@ function drawScene(progress){
     const minX = Math.min(...xs2) - 46, maxX = Math.max(...xs2) + 46;
     const minY = Math.min(...ys2) - 56, maxY = Math.max(...ys2) + 46;
     const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
-    const k = Math.min(1.9, (W * 1.0) / bw, (H * 0.94) / bh);
+    const k = Math.min(3.2, (W * 0.95) / bw, (H * 0.92) / bh);
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
     const dx = W / 2 - cx * k, dy = H * 0.54 - cy * k;
     root.setAttribute("transform", `translate(${dx.toFixed(1)},${dy.toFixed(1)}) scale(${k.toFixed(3)})`);
@@ -706,6 +723,7 @@ function refresh(){
   renderLint();
   showUnknown();
   sizeSeq();
+  sizeScene();
   drawSeq(); drawScene(S.playing?0:1); updateFooter();
   const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
   if(seek){ seek.max=String(Math.max(1,S.steps.length)); seek.value=String(S.i+1); }
