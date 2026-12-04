@@ -21,6 +21,9 @@
   header b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   header select{max-width:280px;padding:4px 6px;border-radius:6px;border:1px solid #3a4a66;background:#22304a;color:#fff;font-size:13px}
   header .sp{flex:1}
+
+  /* 顶部状态对用户隐藏，信息只在「诊断」弹窗里展示 */
+  #srcBadge,#ver,#diagStrip{display:none !important}
   #srcBadge{font-size:11px;padding:2px 8px;border-radius:10px;background:#ffffff22;border:1px solid #ffffff44;color:#fff}
   #srcBadge.rec{background:#AB3E90;border-color:#AB3E90}
   header button{cursor:pointer;border:1px solid #3a4a66;background:#22304a;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;flex:0 0 auto}
@@ -355,160 +358,230 @@ function branchContext(i){
   return {type:b.type, guard:inElse?S.steps[elseIdx].guard:b.guard, inElse};
 }
 
-/* ---------- 渲染：场景 ---------- */
-const NS2="http://www.w3.org/2000/svg";
-function drawScene(progress){
-  const svg=document.getElementById("scene"); svg.innerHTML="";
-  const W=900,H=720;
-  const {pos,A6ALIAS}=sceneModel();
-  const a6=pos[A6ALIAS]||{x:505,y:210};
+/* ---------- 渲染：场景（2.5D 轴测） ---------- */
+let ISO_U = 104;
+const ISO_CX = 468, ISO_CY = 250;
 
-  // 分区：空中（天空）/ 地面（停机坪）
-  const defs=el("defs",{},svg);
-  const sky=el("linearGradient",{id:"skyGrad",x1:0,y1:0,x2:0,y2:1},defs);
-  el("stop",{offset:"0%","stop-color":"#DCEBFA"},sky);
-  el("stop",{offset:"100%","stop-color":"#EFF6FD"},sky);
-  const grd=el("linearGradient",{id:"grdGrad",x1:0,y1:0,x2:0,y2:1},defs);
-  el("stop",{offset:"0%","stop-color":"#E9E4D9"},grd);
-  el("stop",{offset:"100%","stop-color":"#DCD5C6"},grd);
-  el("rect",{x:0,y:0,width:W,height:330,fill:"url(#skyGrad)"},svg);
-  el("rect",{x:0,y:330,width:W,height:H-330,fill:"url(#grdGrad)"},svg);
-  // 云
-  const cloud=(cx,cy,sc)=>{ const c=el("g",{opacity:0.85},svg);
-    el("ellipse",{cx:cx,cy:cy,rx:34*sc,ry:14*sc,fill:"#FFFFFF"},c);
-    el("ellipse",{cx:cx-22*sc,cy:cy+4*sc,rx:20*sc,ry:10*sc,fill:"#FFFFFF"},c);
-    el("ellipse",{cx:cx+24*sc,cy:cy+5*sc,rx:22*sc,ry:11*sc,fill:"#FFFFFF"},c); };
-  cloud(150,90,1.1); cloud(700,140,0.9); cloud(360,60,0.7);
-  // 地平线与停机坪
-  el("line",{x1:0,y1:330,x2:W,y2:330,stroke:"#B9AE97","stroke-width":2},svg);
-  el("rect",{x:0,y:352,width:W,height:96,fill:"#D6CFC0",opacity:0.55},svg);
-  el("line",{x1:0,y1:352,x2:W,y2:352,stroke:"#C8BFA9","stroke-width":1.2,"stroke-dasharray":"10 8"},svg);
-  // 分区标注
-  const chip=(x,y,txt,up)=>{ el("rect",{x:x,y:y,width:txt.length*13+18,height:22,rx:11,fill:up?"#C9DDF5":"#CFC6B2",opacity:0.9},svg);
-    text(svg,x+9+txt.length*6.5,y+15.5,txt,11.5,up?"#25456B":"#5B5342","middle","700"); };
-  chip(12,12,"空中",true);
-  chip(12,H-34,"地面",false);
-  text(svg,W-14,24,"云端与外部系统",11,"#7d8794","end","700");
+function iso(x, y, z){
+  return {
+    x: ISO_CX + (x - y) * 0.866 * ISO_U,
+    y: ISO_CY + (x + y) * 0.5 * ISO_U - (z || 0) * ISO_U
+  };
+}
 
-  // GAC-A6 整体框（遥控站 + 链路 + 航空器）
-  const gx=445, gy=100, gw=160, gh=350;
-  el("rect",{x:gx,y:gy,width:gw,height:gh,rx:14,fill:"#FFFFFF",stroke:"#42469A","stroke-width":1.6,"stroke-dasharray":"7 5",opacity:0.95},svg);
-  el("rect",{x:gx,y:gy,width:gw,height:24,rx:12,fill:"#42469A",opacity:0.12},svg);
-  text(svg,gx+gw/2,gy+16,"GAC-A6（整体）",11.5,"#42469A","middle","700");
+function poly(g, pts, fill, stroke, sw){
+  const d = pts.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+  el("polygon", { points: d, fill, stroke: stroke || "none", "stroke-width": sw || 1 }, g);
+}
 
-  // 链路（遥控站 ↔ 航空器）
-  const gs={x:gx+gw/2,y:395}, ac={x:gx+gw/2,y:165};
-  el("line",{x1:ac.x,y1:ac.y+26,x2:gs.x,y2:gs.y-26,stroke:"#8FA0BE","stroke-width":2,"stroke-dasharray":"3 6"},svg);
-  for(let t=1;t<=3;t++){
-    const yy=ac.y+26+(gs.y-26-ac.y-26)*t/4;
-    el("circle",{cx:gs.x,cy:yy,r:2.6,fill:"#8FA0BE"},svg);
-  }
-  text(svg,gx+gw/2+12,(ac.y+gs.y)/2,"专网链路",10.5,"#6b7891","start","400");
+/* 平台：菱形台面 + 侧面厚度 */
+function isoPlatform(g, x, y, w, d, h, tone){
+  const t = tone || { top: "#E8EFFB", left: "#C9D8F0", right: "#B7C9E8", edge: "#9DB2D6" };
+  const A = iso(x - w, y - d, h), B = iso(x + w, y - d, h), C = iso(x + w, y + d, h), D = iso(x - w, y + d, h);
+  const D2 = iso(x - w, y + d, 0), C2 = iso(x + w, y + d, 0), B2 = iso(x + w, y - d, 0);
+  poly(g, [A, D, D2, C2], t.left, t.edge);
+  poly(g, [C, B, B2, C2], t.right, t.edge);
+  poly(g, [A, B, C, D], t.top, t.edge, 1.2);
+  return { A, B, C, D };
+}
 
-  // 当前步骤
-  const st=S.steps[S.i];
-  const isA6=a=>a===A6ALIAS;
+/* 立方体：顶面亮、左右侧面暗 */
+function isoBox(g, x, y, z, w, d, hh, c){
+  const col = c || { top: "#FFFFFF", left: "#D7E2F5", right: "#BFD0EC", edge: "#8FA7CC" };
+  const A = iso(x - w, y - d, z + hh), B = iso(x + w, y - d, z + hh),
+        C = iso(x + w, y + d, z + hh), D = iso(x - w, y + d, z + hh);
+  const D2 = iso(x - w, y + d, z), C2 = iso(x + w, y + d, z), B2 = iso(x + w, y - d, z);
+  poly(g, [A, D, D2, C2], col.left, col.edge);
+  poly(g, [C, B, B2, C2], col.right, col.edge);
+  poly(g, [A, B, C, D], col.top, col.edge, 1.1);
+  return { A, B, C, D };
+}
 
-  // 节点
-  for(const alias in pos){
-    if(isA6(alias)) continue;
-    const p=pos[alias];
-    const active=st&&st.kind==="msg"&&(st.frm===alias||st.to===alias);
-    if(active) el("circle",{cx:p.x,cy:p.y-12,r:30,fill:"none",stroke:"#AB3E90","stroke-width":2.5,opacity:0.7},svg);
-    icon(svg,p.t==="system"?"system":"person",p.x,p.y,0.95);
-    text(svg,p.x,p.y+30,aliasName(alias),12,"#33404f","middle","600");
-  }
-
-  // 航空器与遥控站
-  const inA6 = st&&st.kind==="msg"&&(isA6(st.frm)||isA6(st.to));
-  el("rect",{x:ac.x-46,y:ac.y-26,width:92,height:52,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
-  icon(svg,"air",ac.x,ac.y+2,0.8);
-  el("ellipse",{cx:ac.x,cy:392,rx:34,ry:7,fill:"#00000012"},svg);
-  text(svg,ac.x,ac.y-34,"航空器",10.5,"#42469A","middle","700");
-  el("rect",{x:gs.x-48,y:gs.y-26,width:96,height:50,rx:10,fill:inA6?"#EEF1FB":"#FAFBFD",stroke:"#42469A","stroke-width":inA6?1.8:1},svg);
-  // 天线塔
-  el("path",{d:`M ${gs.x} ${gs.y-4} l -10 16 M ${gs.x} ${gs.y-4} l 10 16 M ${gs.x} ${gs.y-2} v 14`,stroke:"#42469A","stroke-width":1.8,fill:"none"},svg);
-  el("circle",{cx:gs.x,cy:gs.y-7,r:3.2,fill:"#42469A"},svg);
-  el("path",{d:`M ${gs.x-9} ${gs.y-13} a 12 12 0 0 1 18 0`,stroke:"#8C93C9","stroke-width":1.2,fill:"none"},svg);
-  el("path",{d:`M ${gs.x-14} ${gs.y-18} a 19 19 0 0 1 28 0`,stroke:"#B9BEE0","stroke-width":1.1,fill:"none"},svg);
-  text(svg,gs.x,gs.y+34,"遥控站",10.5,"#42469A","middle","700");
-
-  // ACT 动作气泡（自消息＝某主体执行的行为）
-  if(st && st.kind==="msg" && st.frm===st.to){
-    const host = isA6(st.frm) ? ac : pos[st.frm];
-    if(host){
-      const txt=(st.text||"").slice(0,16);
-      const col=actColor(txt);
-      const bw=Math.max(88,txt.length*13+22), bh=28;
-      const bx=Math.min(W-12-bw, Math.max(12, host.x-bw/2));
-      const by=host.y-(st.frm===A6ALIAS?96:74);
-      el("path",{d:"M "+(host.x-6)+" "+(by+bh)+" L "+(host.x+6)+" "+(by+bh)+" L "+host.x+" "+(by+bh+9)+" Z",fill:col,opacity:0.9},svg);
-      el("rect",{x:bx,y:by,width:bw,height:bh,rx:14,fill:"#fff",stroke:col,"stroke-width":2},svg);
-      el("circle",{cx:bx+13,cy:by+bh/2,r:4.5,fill:col},svg);
-      text(svg,bx+24,by+18,txt,12.5,col,"start","700");
-    }
-  }
-  // 数据包
-  if(st&&st.kind==="msg"){
-    const from=pos[st.frm], to=pos[st.to];
-    const a6From=isA6(st.frm), a6To=isA6(st.to);
-    if(!a6From && !a6To && from && to){
-      fly(from,to,progress);
-    }else if(a6From && a6To){
-      // A6 内部：遥控站 ↔ 航空器
-      fly(gs,ac,progress);
-    }else{
-      // 一侧是 A6：先到遥控站，再走链路
-      const other=a6From?to:from;
-      if(other){
-        if(progress<0.6) fly(a6From?gs:other, a6From?other:gs, progress/0.6);
-        else fly(a6From?ac:gs, a6From?gs:ac, (progress-0.6)/0.4);
-      }
-    }
-  }
-
-  function fly(p1,p2,t){
-    const mx=(p1.x+p2.x)/2, my=Math.min(p1.y,p2.y)-60;
-    if(t<=0.02) return;
-    el("path",{d:`M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`,fill:"none",
-      stroke: st.dashed ? "#9AA3C7" : "#42469A",
-      "stroke-width": st.dashed ? 2 : 2.8,
-      "stroke-dasharray": st.dashed ? "10 7" : "none",
-      "stroke-linecap":"round"},svg);
-    const x=(1-t)*(1-t)*p1.x+2*(1-t)*t*mx+t*t*p2.x;
-    const y=(1-t)*(1-t)*p1.y+2*(1-t)*t*my+t*t*p2.y;
-    el("circle",{cx:x,cy:y,r:11,fill:"#AB3E90",opacity:0.96},svg);
-    el("circle",{cx:x,cy:y,r:18,fill:"none",stroke:"#AB3E90","stroke-width":2.4,opacity:0.3},svg);
-    text(svg,x,y+4,"✉",10,"#fff","middle","700");
-  }
-  function aliasName(a){ const p=S.parts.find(x=>x.alias===a); return p?p.name:a; }
-
-  // 分镜层
-  const bc=branchContext(S.i);
-  if(bc){
-    const col = bc.type==="loop" ? "#2E7D32"
-              : bc.type==="opt" ? "#5B63B8"
-              : (bc.inElse ? "#42469A" : "#A33B57");
-    const dash = bc.type==="opt" ? "6 8" : "9 7";
-    el("rect",{x:10,y:34,width:W-20,height:H-96,rx:10,fill:col,opacity:0.04},svg);
-    el("rect",{x:10,y:34,width:W-20,height:H-96,rx:10,fill:"none",stroke:col,
-      "stroke-width":bc.type==="opt"?1.6:2.2,"stroke-dasharray":dash},svg);
-    const label=(bc.inElse?"else  ":"")+`${bc.type}  ${bc.guard}`;
-    const lw=Math.min(W-70,label.length*12.5+22);
-    el("rect",{x:22,y:22,width:lw,height:26,rx:13,fill:"#fff",stroke:col,"stroke-width":1.6},svg);
-    el("circle",{cx:36,cy:35,r:5,fill:col},svg);
-    text(svg,48,40,label.slice(0,26),12,col,"start","700");
-    if(bc.type==="loop"){
-      el("path",{d:`M ${W-46} 26 a 12 12 0 1 1 -6 10`,fill:"none",stroke:col,"stroke-width":2},svg);
-      el("polygon",{points:`${W-52},26 ${W-44},30 ${W-54},34`,fill:col},svg);
-      text(svg,W-64,28,"第 1 次",10.5,col,"end","700");
-    }
-    if(bc.inElse && st && st.kind==="else" && progress<0.55){
-      el("rect",{x:W-136,y:58,width:112,height:24,rx:12,fill:col,opacity:0.12},svg);
-      text(svg,W-80,75,"分支切换",11.5,col,"middle","700");
-    }
+function isoGrid(g, W, H){
+  for (let i = -4; i <= 4; i++){
+    const a = iso(i, -4, 0), b = iso(i, 4, 0);
+    el("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "#E6ECF6", "stroke-width": 1 }, g);
+    const c = iso(-4, i, 0), d = iso(4, i, 0);
+    el("line", { x1: c.x, y1: c.y, x2: d.x, y2: d.y, stroke: "#E6ECF6", "stroke-width": 1 }, g);
   }
 }
+
+/* 人物：头 + 身体 */
+function isoPerson(g, p, c){
+  const col = c || "#3D4B66";
+  el("circle", { cx: p.x, cy: p.y - 34, r: 9, fill: col }, g);
+  poly(g, [
+    { x: p.x - 12, y: p.y - 22 },
+    { x: p.x + 12, y: p.y - 22 },
+    { x: p.x + 9, y: p.y - 2 },
+    { x: p.x - 9, y: p.y - 2 }
+  ], col);
+}
+
+/* 航空器：机体 + 四旋翼 */
+function isoAircraft(g, p, accent){
+  const col = accent || "#42469A";
+  el("ellipse", { cx: p.x, cy: p.y + 2, rx: 30, ry: 11, fill: "#DCE4F3", opacity: 0.9 }, g);
+  el("rect", { x: p.x - 20, y: p.y - 10, width: 40, height: 14, rx: 7, fill: col }, g);
+  [[-22, -16], [22, -16], [-22, 10], [22, 10]].forEach(([dx, dy]) => {
+    el("line", { x1: p.x, y1: p.y - 4, x2: p.x + dx, y2: p.y + dy, stroke: col, "stroke-width": 2 }, g);
+    el("ellipse", { cx: p.x + dx, cy: p.y + dy, rx: 13, ry: 4, fill: "#9DA9C6" }, g);
+  });
+}
+
+/* 遥控站：底座 + 天线 */
+function isoAntenna(g, p, col){
+  isoBox(g, 0, 0, 0, 0.0001, 0.0001, 0.0001, { top: "none", left: "none", right: "none", edge: "none" });
+  el("line", { x1: p.x, y1: p.y, x2: p.x, y2: p.y - 34, stroke: col, "stroke-width": 2.4 }, g);
+  el("line", { x1: p.x - 9, y1: p.y, x2: p.x, y2: p.y - 22, stroke: col, "stroke-width": 2 }, g);
+  el("line", { x1: p.x + 9, y1: p.y, x2: p.x, y2: p.y - 22, stroke: col, "stroke-width": 2 }, g);
+  el("circle", { cx: p.x, cy: p.y - 36, r: 4, fill: col }, g);
+  el("path", { d: `M ${p.x - 12} ${p.y - 46} a 15 15 0 0 1 24 0`, stroke: "#B9BEE0", "stroke-width": 1.4, fill: "none" }, g);
+}
+
+function drawScene(progress){
+  const svg = document.getElementById("scene"); svg.innerHTML = "";
+  const W = 900, H = 720;
+  const U = ISO_U, CX = ISO_CX, CY = ISO_CY;
+
+  // 背景（浅色矩阵网格）
+  el("rect", { x: 0, y: 0, width: W, height: H, fill: "#FBFCFE" }, svg);
+  const grid = el("g", {}, svg);
+  const root = grid;
+
+  const st = S.steps[S.i];
+  const A6ALIAS = (S.parts.find(p => p.name === "GAC-A6") || {}).alias || "A6";
+  const isA6 = a => a === A6ALIAS;
+
+  // 位置分配（轴测网格）
+  const GROUND = ["机务地勤", "乘员", "维修员", "维修主管", "应急保障团队", "运营方", "地面服务员"];
+  const SEAT = ["操控员", "签派员", "飞行主管", "机队仓库管理"];
+  const SYSTEM = ["机队服务站", "高域云服务器", "维护升级终端", "局方", "维修系统", "航材备件管理系统", "空域属地管理方", "空域管理平台（UOM）", "气象服务系统", "导航服务系统"];
+
+  const nodes = {}; let gi = 0, si = 0, yi = 0;
+  S.parts.forEach(p => {
+    if (p.name === "GAC-A6") return;
+    if (SEAT.includes(p.name)) { nodes[p.alias] = { x: -2.4 + si * 1.35, y: 1.9, z: 0, t: "person" }; si++; return; }
+    if (SYSTEM.includes(p.name)) { nodes[p.alias] = { x: 2.35, y: -2.5 + yi * 1.35, z: 0, t: "system" }; yi++; return; }
+    nodes[p.alias] = { x: -2.9 + gi * 1.2, y: 3.9, z: 0, t: "person" }; gi++;
+  });
+
+  // 平台
+  Object.keys(nodes).forEach(a => {
+    const n = nodes[a];
+    isoPlatform(grid, n.x, n.y, 0.30, 0.30, 0.05);
+    n.pt = iso(n.x, n.y, 0.05);
+  });
+
+  // GAC-A6：中央高台，航空器在上、遥控站在台前
+  const a6x = 0.15, a6y = -1.25;
+  isoPlatform(grid, a6x, a6y, 0.34, 0.28, 0.07, { top: "#EEF1FC", left: "#D3D8F0", right: "#C2C8E9", edge: "#A6ABD6" });
+  const a6base = iso(a6x, a6y, 0.07);
+  const acPt = { x: a6base.x, y: a6base.y - 150 };
+  el("line", { x1: a6base.x, y1: a6base.y - 4, x2: acPt.x, y2: acPt.y + 10, stroke: "#C9CFE8", "stroke-width": 1.2, "stroke-dasharray": "4 6" }, grid);
+  const gsP = iso(a6x + 0.36, a6y + 0.30, 0.07);
+  const gsPt = { x: gsP.x, y: gsP.y };
+
+  // 绘制节点（按 x+y 排序，保证遮挡关系）
+  Object.keys(nodes).forEach(a => {
+    const n = nodes[a], pt = n.pt;
+    const active = st && st.kind === "msg" && (st.frm === a || st.to === a);
+    if (active) el("ellipse", { cx: pt.x, cy: pt.y + 6, rx: 42, ry: 16, fill: "#AB3E90", opacity: 0.10 }, grid);
+    if (n.t === "system") {
+      isoBox(grid, n.x, n.y, 0.06, 0.13, 0.13, 0.40,
+        { top: "#FFFFFF", left: "#D9E3F6", right: "#C2D2EE", edge: "#91A7CA" });
+      el("circle", { cx: pt.x, cy: pt.y - 52, r: 3, fill: active ? "#AB3E90" : "#9DB2D6" }, grid);
+    } else {
+      isoPerson(grid, { x: pt.x, y: pt.y - 12 }, active ? "#AB3E90" : "#3D4B66");
+    }
+    text(root, pt.x, pt.y + 20, aliasName(a), 10.5, active ? "#AB3E90" : "#48546B", "middle", "700");
+    if (active) el("circle", { cx: pt.x, cy: pt.y - 14, r: 34, fill: "none", stroke: "#AB3E90", "stroke-width": 2, opacity: 0.55 }, grid);
+  });
+
+  // 航空器 + 遥控站
+  el("ellipse", { cx: acPt.x, cy: acPt.y + 36, rx: 40, ry: 12, fill: "#C9D3EA", opacity: 0.3 }, grid);
+  isoAircraft(grid, acPt, "#42469A");
+  text(root, acPt.x, acPt.y - 30, "AirCab", 11, "#42469A", "middle", "700");
+  isoAntenna(grid, gsPt, "#42469A");
+  text(root, gsPt.x + 2, gsPt.y + 16, "遥控站", 10.5, "#42469A", "middle", "700");
+  // 专网链路
+  el("line", { x1: acPt.x, y1: acPt.y + 12, x2: gsPt.x, y2: gsPt.y - 30, stroke: "#AAB4D4", "stroke-width": 2, "stroke-dasharray": "3 6" }, grid);
+  text(root, (acPt.x + gsPt.x) / 2 + 18, (acPt.y + gsPt.y) / 2 - 20, "专网链路", 10, "#77839B", "start", "400");
+
+  // 消息：轴测弧线 + 数据包
+  if (st && st.kind === "msg"){
+    const s = isA6(st.frm) ? gsPt : (nodes[st.frm] ? nodes[st.frm].pt : null);
+    const t2 = isA6(st.to) ? gsPt : (nodes[st.to] ? nodes[st.to].pt : null);
+    if (s && t2 && st.frm !== st.to){
+      const lift = 70 + Math.abs(s.x - t2.x) * 0.1;
+      const mx = (s.x + t2.x) / 2, my = Math.min(s.y, t2.y) - lift;
+      el("path", {
+        d: `M ${s.x} ${s.y - 18} Q ${mx} ${my} ${t2.x} ${t2.y - 18}`,
+        fill: "none",
+        stroke: st.dashed ? "#9AA3C7" : "#42469A",
+        "stroke-width": st.dashed ? 2 : 2.6,
+        "stroke-dasharray": st.dashed ? "10 7" : "none",
+        "stroke-linecap": "round"
+      }, grid);
+      const tt = Math.max(0, Math.min(1, progress));
+      const x = (1 - tt) * (1 - tt) * s.x + 2 * (1 - tt) * tt * mx + tt * tt * t2.x;
+      const y = (1 - tt) * (1 - tt) * (s.y - 18) + 2 * (1 - tt) * tt * my + tt * tt * (t2.y - 18);
+      el("circle", { cx: x, cy: y, r: 10, fill: "#AB3E90" }, grid);
+      el("circle", { cx: x, cy: y, r: 17, fill: "none", stroke: "#AB3E90", "stroke-width": 2, opacity: 0.28 }, grid);
+      text(root, x, y + 3.5, "✉", 10, "#fff", "middle", "700");
+    }
+  }
+
+  // ACT 动作气泡
+  if (st && st.kind === "msg" && st.frm === st.to){
+    const host = isA6(st.frm) ? acPt : (nodes[st.frm] ? nodes[st.frm].pt : null);
+    if (host){
+      const txt = (st.text || "").slice(0, 14);
+      const col = actColor(txt);
+      const bw = Math.max(92, txt.length * 13 + 24), bh = 30;
+      const bx = Math.min(W - 14 - bw, Math.max(14, host.x - bw / 2));
+      const by = host.y - (isA6(st.frm) ? 120 : 96);
+      el("path", { d: `M ${host.x - 7} ${by + bh} L ${host.x + 7} ${by + bh} L ${host.x} ${by + bh + 10} Z`, fill: col, opacity: 0.92 }, root);
+      el("rect", { x: bx, y: by, width: bw, height: bh, rx: 15, fill: "#fff", stroke: col, "stroke-width": 2 }, root);
+      el("circle", { cx: bx + 14, cy: by + bh / 2, r: 5, fill: col }, root);
+      text(root, bx + 26, by + 20, txt, 12.5, col, "start", "700");
+    }
+  }
+
+  // 分镜层
+  const bc = branchContext(S.i);
+  if (bc){
+    const col = bc.type === "loop" ? "#2E7D32" : bc.type === "opt" ? "#5B63B8" : (bc.inElse ? "#42469A" : "#A33B57");
+    el("rect", { x: 10, y: 34, width: W - 20, height: H - 96, rx: 12, fill: col, opacity: 0.035 }, svg);
+    el("rect", { x: 10, y: 34, width: W - 20, height: H - 96, rx: 12, fill: "none", stroke: col,
+      "stroke-width": bc.type === "opt" ? 1.6 : 2.2, "stroke-dasharray": bc.type === "opt" ? "6 8" : "9 7" }, svg);
+    const label = (bc.inElse ? "else  " : "") + `${bc.type}  ${bc.guard}`;
+    const lw = Math.min(W - 70, label.length * 12.5 + 24);
+    el("rect", { x: 22, y: 22, width: lw, height: 26, rx: 13, fill: "#fff", stroke: col, "stroke-width": 1.6 }, svg);
+    el("circle", { cx: 36, cy: 35, r: 5, fill: col }, svg);
+    text(svg, 48, 40, label.slice(0, 26), 12, col, "start", "700");
+    if (bc.type === "loop"){
+      el("path", { d: `M ${W - 46} 26 a 12 12 0 1 1 -6 10`, fill: "none", stroke: col, "stroke-width": 2 }, svg);
+      text(svg, W - 64, 28, "第 1 次", 10.5, col, "end", "700");
+    }
+  }
+
+  function aliasName(a){ const p = S.parts.find(x => x.alias === a); return p ? p.name : a; }
+
+  // 自适应：按所有节点包围盒居中并缩放
+  const pts = Object.keys(nodes).map(a => nodes[a].pt).concat([acPt, gsPt, a6base]);
+  if (pts.length){
+    const xs2 = pts.map(q => q.x), ys2 = pts.map(q => q.y);
+    const minX = Math.min(...xs2) - 46, maxX = Math.max(...xs2) + 46;
+    const minY = Math.min(...ys2) - 56, maxY = Math.max(...ys2) + 46;
+    const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
+    const k = Math.min(1.9, (W * 1.0) / bw, (H * 0.94) / bh);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const dx = W / 2 - cx * k, dy = H * 0.54 - cy * k;
+    root.setAttribute("transform", `translate(${dx.toFixed(1)},${dy.toFixed(1)}) scale(${k.toFixed(3)})`);
+  }
+}
+
 /* ---------- 底部信息条 ---------- */
 function updateFooter(){
   const st=S.steps[S.i];
