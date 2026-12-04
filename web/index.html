@@ -468,19 +468,37 @@ function drawScene(progress){
   const SYSTEM = ["机队服务站", "高域云服务器", "维护升级终端", "局方", "维修系统", "航材备件管理系统", "空域属地管理方", "空域管理平台（UOM）", "气象服务系统", "导航服务系统"];
 
   const nodes = {}; let pi = 0, yi = 0;
-  S.parts.forEach(p => {
-    if (p.name === "GAC-A6") return;
-    if (SYSTEM.includes(p.name)) {
-      nodes[p.alias] = { x: 1.35 + (yi % 2) * 0.95, y: -2.35 + Math.floor(yi / 2) * 0.95, z: 0, t: "system" };
-      yi++; return;
-    }
-    nodes[p.alias] = { x: -2.55 + pi * 1.08, y: 3.05, z: 0, t: "person" };
-    pi++;
+  const people = S.parts.filter(p => p.name !== "GAC-A6" && !SYSTEM.includes(p.name));
+  const rows = people.length > 4 ? 2 : 1;
+  people.forEach((p, i) => {
+    const row = rows === 2 ? (i % 2) : 0;
+    const col = Math.floor(i / (rows === 2 ? 2 : 1));
+    const x = -2.3 + col * 1.15 - row * 0.35;
+    const y = 3.55 - row * 1.55;
+    nodes[p.alias] = { x, y, z: 0, t: "person" };
   });
+  S.parts.filter(p => SYSTEM.includes(p.name)).forEach(p => {
+    nodes[p.alias] = { x: 1.05 + (yi % 2) * 1.05, y: -1.35 - Math.floor(yi / 2) * 1.05, z: 0, t: "system" };
+    yi++;
+  });
+
+  // 地面渐隐（插到内容层之下）
+  const fadeDefs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+  const fade = el("radialGradient", { id: "floorFade", cx: "50%", cy: "52%", r: "62%" }, fadeDefs);
+  el("stop", { offset: "50%", "stop-color": "#F4F7FD", "stop-opacity": "1" }, fade);
+  el("stop", { offset: "100%", "stop-color": "#FFFFFF", "stop-opacity": "1" }, fade);
+  svg.insertBefore(fadeDefs, grid);
+  const fadeRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  fadeRect.setAttribute("x", 0); fadeRect.setAttribute("y", 0);
+  fadeRect.setAttribute("width", W); fadeRect.setAttribute("height", H);
+  fadeRect.setAttribute("fill", "url(#floorFade)");
+  svg.insertBefore(fadeRect, grid);
 
   // 平台
   Object.keys(nodes).forEach(a => {
     const n = nodes[a];
+    const sh = iso(n.x, n.y, 0.01);
+    el("ellipse", { cx: sh.x, cy: sh.y + 8, rx: 34, ry: 12, fill: "#8FA0BF", opacity: 0.13 }, grid);
     isoPlatform(grid, n.x, n.y, 0.30, 0.30, 0.05);
     n.pt = iso(n.x, n.y, 0.05);
   });
