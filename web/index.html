@@ -131,6 +131,7 @@
     <div class="prog" id="prog"></div>
   </footer>
 </div>
+<script src="./vendor/api-bundle.js"></script>
 <script src="./data/ucs.js"></script>
 <script>
 const DATA = window.UCS;
@@ -548,8 +549,13 @@ function drawScene(progress){
     const s = isA6(st.frm) ? gsPt : (nodes[st.frm] ? nodes[st.frm].pt : null);
     const t2 = isA6(st.to) ? gsPt : (nodes[st.to] ? nodes[st.to].pt : null);
     if (s && t2 && st.frm !== st.to){
-      const lift = 70 + Math.abs(s.x - t2.x) * 0.1;
-      const mx = (s.x + t2.x) / 2, my = Math.min(s.y, t2.y) - lift;
+      // 弧顶抬到场景最高元素之上，避免跨越其他主体
+      const allTop = Object.keys(nodes).map(a => nodes[a].pt.y)
+        .concat([acPt.y - 40, gsPt.y - 40, a6base.y]);
+      const topY = Math.min(...allTop) - 84;
+      const mx = (s.x + t2.x) / 2;
+      const apexY = Math.min(topY, Math.min(s.y, t2.y) - 70);
+      const my = 2 * apexY - 0.5 * ((s.y - 18) + (t2.y - 18));
       el("path", {
         d: `M ${s.x} ${s.y - 18} Q ${mx} ${my} ${t2.x} ${t2.y - 18}`,
         fill: "none",
@@ -828,13 +834,30 @@ function applyUC(code){
 }
 async function initBase(){
   let sdk=null;
-  try{
-    sdk = await import("./vendor/sdk/index.mjs");
-  }catch(e){ return; }
+  if(window.__BITABLE_API__ && window.__BITABLE_API__.bitable){
+    sdk = window.__BITABLE_API__;
+    window.__sdkSrc = "block-bitable-api";
+    window.__sdkOk = "官方 API 已加载";
+  }else{
+    try{
+      sdk = await import("./vendor/sdk/index.mjs");
+      window.__sdkSrc = "js-sdk";
+      window.__sdkOk = "通用 SDK 已加载";
+    }catch(e){
+      window.__sdkErr = "导入失败: " + (e && (e.message||e));
+      return;
+    }
+  }
   const { bitable } = sdk;
   const base = bitable.base;
   try{
-    const table = await base.getActiveTable();
+    let table;
+    try{
+      table = await base.getActiveTable();
+    }catch(e){
+      window.__tableErr = "getActiveTable 失败: " + (e && (e.message||e));
+      throw e;
+    }
     const fields = await table.getFieldMetaList();
     const ucFields = fields.filter(f=>/场景用例编号|场景用例|行为编号|接口编号|编号/.test(f.name));
     const readCell = async (fieldId, recordId)=>{
