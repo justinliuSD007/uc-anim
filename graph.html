@@ -55,6 +55,7 @@
     </div>
   </main>
 </div>
+<script src="./vendor/block-bundle.js"></script>
 <script src="./vendor/api-bundle.js"></script>
 <script>
 /* 消息嗅探：记录宿主与本页之间的所有 postMessage */
@@ -139,7 +140,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.4.2";
+const VER = "0.5.0";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -221,138 +222,38 @@ try {
 
 /* ---------- 初始化 ---------- */
 async function boot(){
-  strip("v" + VER + " · 读取宿主上下文…");
-  const lines = [];
-
-  const ctx = await rawSend("getContext", {}, 5000);
-  let ctxData = null;
-  if (ctx && !ctx.timeout && ctx.success !== false){
-    ctxData = ctx.data;
-    let brief = "";
-    try { brief = JSON.stringify(ctxData).slice(0, 300); } catch (e) { brief = String(ctxData); }
-    lines.push("getContext → 成功 " + brief);
-  } else {
-    lines.push("getContext → " + (ctx && ctx.timeout ? "超时" : JSON.stringify(ctx).slice(0, 120)));
-  }
-
-  // 从上下文里提取 tableId / viewId
-  const pick = (obj, keys) => {
-    if (!obj) return "";
-    const walk = (o, depth) => {
-      if (!o || depth > 3) return "";
-      for (const k of keys) if (o[k]) return o[k];
-      for (const k in o) { if (typeof o[k] === "object") { const v = walk(o[k], depth + 1); if (v) return v; } }
-      return "";
-    };
-    return walk(obj, 0);
-  };
-  const tableId = pick(ctxData, ["tableId", "table_id"]);
-  const viewId = pick(ctxData, ["viewId", "view_id"]);
-  lines.push("解析结果：tableId=" + (tableId || "无") + " viewId=" + (viewId || "无"));
-
-  // 探测取数方法
-  const probes = [
-    ["getTableMetaList", {}],
-    ["getFieldMetaList", { tableId: tableId }],
-    ["getFields", { tableId: tableId }],
-    ["getRecords", { tableId: tableId, viewId: viewId }],
-    ["getRecordList", { tableId: tableId, viewId: viewId }],
-    ["getTableData", { tableId: tableId, viewId: viewId }],
-    ["getViewMetaList", { tableId: tableId }]
-  ];
-  for (const [name, params] of probes){
-    const r = await rawSend(name, params, 2500);
-    if (r && r.timeout) { lines.push(name + " → 超时"); continue; }
-    if (r && r.success === false) { lines.push(name + " → 失败 " + (r.code || "") + " " + (r.message || "")); continue; }
-    let brief = "";
-    try { brief = JSON.stringify(r && r.data).slice(0, 160); } catch (e) { brief = String(r && r.data); }
-    lines.push(name + " → 成功 " + brief);
-    if (name === "getFieldMetaList" || name === "getFields") window.__FIELDS = r.data;
-  }
-
-  // 结果直接画在左侧面板，避免被状态条覆盖
-  const box = document.getElementById("cards");
-  const pre = document.createElement("pre");
-  pre.style.cssText = "white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.6;" +
-    "background:#FAFBFC;border:1px solid #E3E6EB;border-radius:8px;padding:10px;margin:0;color:#2d3748";
-  pre.textContent = lines.join("\n");
-  box.innerHTML = "";
-  box.appendChild(pre);
-  strip("v" + VER + " · 探测完成，结果见左侧面板；成功方法 " + (RAW.firstOk || "无"), !RAW.firstOk);
-  return;
-
-  // 以下为原 SDK 路径，保留备用
-  strip("v" + VER + " · 检查 Base SDK…");
-  let sdk = window.BaseSDK || null, used = "window.BaseSDK（本地打包）", errs = [];
-  if (!sdk || !sdk.bitable){
-    used = "";
-    const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
-    for (const p of paths){
-      try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
-      catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
-    }
-  }
-  if (!sdk || !sdk.bitable){
-    strip("v" + VER + " · SDK 加载失败（api-bundle 与 ESM 都不可用）：" + (errs.join("；") || "BaseSDK 全局不存在"), true);
-    return;
+  strip("v" + VER + " · 载入 SDK…");
+  let api = null, used = "";
+  if (window.BlockBitable && window.BlockBitable.bitable){ api = window.BlockBitable; used = "block-bundle（本地）"; }
+  else if (window.BaseSDK && window.BaseSDK.bitable){ api = window.BaseSDK; used = "api-bundle（本地）"; }
+  else {
+    try { api = await withTimeout(import("./vendor/sdk/index.mjs"), 10000, "ESM 载入"); used = "ESM"; }
+    catch (e) { failBox("SDK 载入失败：" + (e && e.message)); return; }
   }
   mark("SDK 就绪 " + used);
 
-  const { bitable } = sdk;
-  if (!bitable || !bitable.base){ strip("v" + VER + " · 无 bitable.base", true); return; }
+  const bitable = api.bitable;
+  if (!bitable || !bitable.base){ failBox("SDK 无 bitable.base（" + used + "）"); return; }
   api.base = bitable.base;
 
-  // RPC 探针
   try {
-    await withTimeout(bitable.bridge.getEnv(), 5000, "bridge.getEnv");
-    mark("RPC 探针通过（bridge.getEnv）");
-  } catch (e){
-    mark("RPC 探针失败：" + (e && e.message));
-    strip("v" + VER + " · SDK 已加载但 RPC 不通：" + (e && e.message) + " ｜ " + envInfo(), true);
-    return;
-  }
+    mark("取当前表");
+    api.table = await withTimeout(api.base.getActiveTable(), 12000, "getActiveTable");
 
-  // 取当前表：三条路，每条 8 秒
-  let table = null, why = [];
-  try { table = await withTimeout(api.base.getActiveTable(), 8000, "getActiveTable"); mark("getActiveTable 成功"); }
-  catch (e){ why.push("getActiveTable: " + (e && e.message)); }
-
-  if (!table){
-    try {
-      const ctx = await withTimeout(bitable.bridge.getContext(), 8000, "bridge.getContext");
-      mark("bridge.getContext 返回");
-      const tid = ctx && (ctx.tableId || ctx.table_id || (ctx.data && ctx.data.tableId));
-      if (tid){ table = await withTimeout(api.base.getTable(tid), 8000, "getTable"); mark("getTable(" + tid + ") 成功"); }
-      else why.push("bridge 无 tableId: " + JSON.stringify(ctx).slice(0, 120));
-    } catch (e){ why.push("bridge: " + (e && e.message)); }
-  }
-
-  if (!table){
-    try {
-      const list = await withTimeout(api.base.getTableList(), 8000, "getTableList");
-      mark("getTableList 返回 " + (list ? list.length : 0) + " 张表");
-      if (list && list.length){ table = list[0]; why.push("退而使用第一张表: " + (table.name || table.id)); }
-    } catch (e){ why.push("getTableList: " + (e && e.message)); }
-  }
-
-  if (!table){ failBox("取不到表。" + why.join("；")); return; }
-  api.table = table;
-
-  try {
-    const list = await withTimeout(api.base.getTableList(), 8000, "getTableList#2").catch(() => []);
-    (list || []).forEach(t => api.tables[t.id] = t.name);
+    mark("取表列表");
+    try { const list = await withTimeout(api.base.getTableList(), 8000, "getTableList"); (list || []).forEach(t => api.tables[t.id] = t.name); } catch (e) {}
     api.tableName = api.tables[api.table.id] || api.table.name || "当前表";
-    try { const v = await withTimeout(api.base.getActiveView(), 5000, "getActiveView"); api.viewName = v && v.name ? v.name : ""; } catch (e) {}
-    mark("读取字段定义");
-    api.fields = await withTimeout(api.table.getFieldMetaList(), 10000, "getFieldMetaList");
-    mark("字段 " + api.fields.length + " 个，读取记录");
-    api.records = await loadAllRecords(api.table);
-    mark("记录 " + api.records.length + " 条");
+
+    mark("取字段定义");
+    api.fields = await withTimeout(api.table.getFieldMetaList(), 12000, "getFieldMetaList");
     api.linkFields = api.fields.filter(f => f.type === 21);
+
+    mark("取记录");
+    api.records = await loadAllRecords(api.table);
+
     document.getElementById("hTitle").textContent = api.tableName + " · 关系视图";
     strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length
-      + " ｜ 双向引用 " + api.linkFields.length + (api.viewName ? " ｜ 视图 " + api.viewName : "")
-      + (api.linkFields.length ? "" : " ｜ 该表没有 type=21 的字段"));
+      + " ｜ 双向引用 " + api.linkFields.length);
     renderCards();
   } catch (e){
     failBox((e && e.message) || String(e));
