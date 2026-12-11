@@ -24,6 +24,16 @@ foreach ($sub in @("data", "assets", "vendor")) {
   }
 }
 
+
+# 数据表视图（block-data）：同步 graph.html 并改写 SDK 路径
+$bd = Join-Path $block "src\block-data"
+$g  = Join-Path $web "graph.html"
+if ((Test-Path $g) -and (Test-Path $bd)) {
+  Write-Output "[1.5/4] 同步数据表视图"
+  $h = [System.IO.File]::ReadAllText($g, [System.Text.Encoding]::UTF8)
+  $h = $h.Replace('import("./vendor/sdk/index.mjs")','import("../block/vendor/sdk/index.mjs")')
+  [System.IO.File]::WriteAllText((Join-Path $bd "index.html"), $h, (New-Object System.Text.UTF8Encoding($false)))
+}
 Write-Output "[2/4] 清理 JSON 的 BOM"
 Get-ChildItem $block -Recurse -File -Filter *.json | ForEach-Object {
   $t = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
