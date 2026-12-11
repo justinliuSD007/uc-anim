@@ -46,7 +46,7 @@
     <span class="sp"></span>
     <button id="refresh">刷新</button>
   </header>
-  <div id="strip">正在连接多维表格…</div>
+  <div id="strip">脚本加载中…</div>
   <main>
     <div id="side"><h4>双向引用字段</h4><div id="cards"></div></div>
     <div id="stage">
@@ -118,30 +118,50 @@ async function loadAllRecords(table){
   return all;
 }
 
+/* ---------- 诊断 ---------- */
+const VER = "0.2.1";
+function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
+window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
+window.addEventListener("unhandledrejection", e=>strip("Promise 错误：" + ((e.reason&&e.reason.message)||e.reason), true));
+strip("脚本已加载 v" + VER + " · 准备导入 SDK…");
+
 /* ---------- 初始化 ---------- */
 async function boot(){
-  let sdk;
-  try { sdk = await import("./vendor/sdk/index.mjs"); }
-  catch (e){
-    setStrip("未加载到 Base SDK（" + (e && e.message) + "）：请在多维表格中打开本页", true);
+  strip("v" + VER + " · 导入 Base SDK…");
+  const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
+  let sdk = null, used = "", errs = [];
+  for (const p of paths){
+    try { sdk = await import(p); used = p; break; }
+    catch (e){ errs.push(p + " ✗"); }
+  }
+  if (!sdk){
+    strip("v" + VER + " · SDK 加载失败（" + errs.join("；") + "）", true);
     return;
   }
+  strip("v" + VER + " · SDK 就绪（" + used + "）· 读取当前表…");
   const { bitable } = sdk;
+  if (!bitable || !bitable.base){
+    strip("v" + VER + " · SDK 已加载但没有 bitable.base（可能不在多维表格环境中）", true);
+    return;
+  }
   api.base = bitable.base;
   try {
     api.table = await api.base.getActiveTable();
+    strip("v" + VER + " · 已取到表 " + api.table.id + " · 读取表列表…");
     const list = await api.base.getTableList().catch(() => []);
     (list || []).forEach(t => api.tables[t.id] = t.name);
     api.tableName = api.tables[api.table.id] || "当前表";
     try { const v = await api.base.getActiveView(); api.viewName = v && v.name ? v.name : ""; } catch (e) {}
+    strip("v" + VER + " · 读取字段定义…");
     api.fields = await api.table.getFieldMetaList();
+    strip("v" + VER + " · 字段 " + api.fields.length + " 个 · 读取记录…");
     api.records = await loadAllRecords(api.table);
     api.linkFields = api.fields.filter(f => f.type === 21);
     document.getElementById("hTitle").textContent = api.tableName + " · 关系视图";
-    setStrip("表 " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length + " ｜ 双向引用 " + api.linkFields.length + (api.viewName ? " ｜ 视图 " + api.viewName : ""));
+    strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length + " ｜ 双向引用 " + api.linkFields.length + (api.viewName ? " ｜ 视图 " + api.viewName : ""));
     renderCards();
   } catch (e){
-    setStrip("读取表格失败：" + (e && e.message), true);
+    strip("v" + VER + " · 读取表格失败：" + (e && e.message), true);
   }
 }
 
