@@ -77,7 +77,8 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.5.5";
+const VER = "0.5.6";
+const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
 const S = { maxNodes: 40 };
