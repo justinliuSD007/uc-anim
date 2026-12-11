@@ -122,6 +122,41 @@ function titleOf(rec){
   }
   return (rec.recordId || "").slice(-6);
 }
+/* ---------- 诊断与超时保护 ---------- */
+const BREAD = [];
+function strip(msg, warn){
+  const el = document.getElementById("strip");
+  if (!el) return;
+  el.textContent = msg;
+  el.className = warn ? "warn" : "";
+  el.title = msg;
+}
+function mark(step){
+  BREAD.push(step);
+  strip("v" + VER + " · 已到：" + step);
+}
+function withTimeout(promise, ms, label){
+  const p2 = Promise.resolve(promise);
+  p2.catch(function(){});
+  return Promise.race([
+    p2,
+    new Promise(function(_, rej){ setTimeout(function(){ rej(new Error(label + " 超时 " + ms + "ms")); }, ms); })
+  ]);
+}
+function envInfo(){
+  const inFrame = (function(){ try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
+  const msgs = (window.__MSGS || []);
+  let line = "iframe=" + inFrame + " ｜ search=" + (location.search || "无");
+  if (msgs.length) line += " ｜ 收到 " + msgs.length + " 条消息";
+  else line += " ｜ 未收到任何 postMessage";
+  return line;
+}
+function failBox(msg){
+  const last = BREAD[BREAD.length - 1] || "启动";
+  strip("v" + VER + " · 失败于「" + last + "」：" + msg
+    + "\n路径：" + (BREAD.join(" → ") || "-") + "\n" + envInfo(), true);
+}
+
 async function loadAllRecords(table){
   const out = [];
   const push = (list) => {
