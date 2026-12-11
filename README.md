@@ -1,0 +1,40 @@
+# uc-anim 仓库说明
+
+本仓库存放两个飞书多维表格小组件的源码与发布物料。任何会话接手前先读 [PACKAGING.md](PACKAGING.md)。
+
+## 目录
+
+| 目录 | 内容 | 说明 |
+|---|---|---|
+| `uc-anim/` | UC动画渲染（记录视图） | 独立工程，自带 SDK 与页面 |
+| `func-graph/` | 功能可视化（数据表视图） | 独立工程，自带 SDK 与页面 |
+| `index.html` | UC动画渲染的独立预览页 | GitHub Pages 使用，不参与打包 |
+| `graph.html` | 功能可视化的独立预览页 | GitHub Pages 使用，不参与打包 |
+| `web/`、`block/` | 拆分前的合体工程 | 仅为兼容旧流程保留，页面与两个工程同步 |
+
+## 两个小组件
+
+| 插件 | 挂载位置 | BlockTypeID | 源码入口 |
+|---|---|---|---|
+| UC动画渲染 | 多维表格记录视图 | `blk_69b37ee54d034cbdeba8b48a` | `uc-anim/src/block/index.html` |
+| 功能可视化 | 多维表格数据表视图 | `blk_69b37ee54d034cbdebb53ff8` | `func-graph/src/block-data/index.html` |
+
+两个 block 同属一个企业自建应用，AppID 为 `cli_a939c2f8ec3b9cb2`。
+
+## 页面预览
+
+| 插件 | 地址 |
+|---|---|
+| UC动画渲染 | https://justinliusd007.github.io/uc-anim/ |
+| 功能可视化 | https://justinliusd007.github.io/uc-anim/graph.html |
+
+两个预览页在没有多维表格宿主的浏览器里打开时，使用内置快照数据；装在插件里才读取表格内容。
+
+## 分工
+
+| 角色 | 负责 | 写入范围 |
+|---|---|---|
+| 内容会话 | 页面实现、时序渲染、场景动画、关系视图 | `uc-anim/src/`、`func-graph/src/` 下的 `index.html`，以及 `web/`、根目录预览页 |
+| 打包会话 | 打包、上传、版本号、后台配置 | `pack*.ps1`、`.build-state.json`、`index.json` 与 `project.config.json` |
+
+改动 `index.json`、`project.config.json` 属于打包会话的范围，内容会话不要改。
