@@ -104,16 +104,15 @@ foreach ($pl in $PLUGINS) {
   [System.IO.File]::WriteAllText("$($pl.dist)\index.json", $indexJson, (New-Object System.Text.UTF8Encoding($false)))
   [System.IO.File]::WriteAllText("$($pl.dist)\project.config.json", $projJson, (New-Object System.Text.UTF8Encoding($false)))
 
-  # vendor 从记录视图那份复制
-  $sdkSrc = Join-Path $root "view-dist\vendor\sdk"
-  if ((Test-Path $sdkSrc) -and ($pl.key -ne "record")) {
-    if (Test-Path "$($pl.dist)\vendor\sdk") { Remove-Item "$($pl.dist)\vendor\sdk" -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path "$($pl.dist)\vendor\sdk" | Out-Null
-    Copy-Item "$sdkSrc\*" "$($pl.dist)\vendor\sdk\" -Recurse -Force
-  }
-  $apiSrc = Join-Path $root "view-dist\vendor\api-bundle.js"
-  if ((Test-Path $apiSrc) -and ($pl.key -ne "record")) {
-    Copy-Item $apiSrc "$($pl.dist)\vendor\" -Force
+  # vendor 统一从 web/vendor 复制，避免逐个文件列举时漏文件
+  $vendorSrc = Join-Path $root "web\vendor"
+  if (Test-Path $vendorSrc) {
+    if (Test-Path "$($pl.dist)\vendor") { Remove-Item "$($pl.dist)\vendor" -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path "$($pl.dist)\vendor" | Out-Null
+    Copy-Item "$vendorSrc\*" "$($pl.dist)\vendor\" -Recurse -Force
+    Write-Output ("  vendor 文件 " + (Get-ChildItem "$($pl.dist)\vendor" -Recurse -File).Count + " 个")
+  } else {
+    Write-Output "  警告：web\vendor 不存在"
   }
 
   $mb = [math]::Round(((Get-ChildItem $pl.dist -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 2)
