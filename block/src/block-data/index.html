@@ -106,7 +106,7 @@ async function loadAllRecords(table){
   let pageToken = "";
   for (let guard = 0; guard < 40; guard++){
     let res;
-    try { res = await table.getRecords({ pageSize: 500, pageToken: pageToken || undefined }); }
+    try { res = await withTimeout(table.getRecords({ pageSize: 500, pageToken: pageToken || undefined }), 15000, "getRecords"); }
     catch (e) { res = null; }
     if (!res) break;
     const list = res.records || (Array.isArray(res) ? res : null);
@@ -119,11 +119,24 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.2";
+const VER = "0.2.3";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
-window.addEventListener("unhandledrejection", e=>strip("Promise 错误：" + ((e.reason&&e.reason.message)||e.reason), true));
+window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
 strip("脚本已加载 v" + VER + " · 准备导入 SDK…");
+
+/* ---------- 诊断与超时保护 ---------- */
+const BREAD = [];
+function mark(step){ BREAD.push(step); strip("v" + VER + " · 已到：" + step); }
+function withTimeout(promise, ms, label){
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, rej) => setTimeout(() => rej(new Error(label + " 超时 " + ms + "ms")), ms))
+  ]);
+}
+function failBox(msg){
+  strip("v" + VER + " · 失败于「" + (BREAD[BREAD.length - 1] || "启动") + "」：" + msg + " ｜ 路径：" + (BREAD.join(" → ") || "-"), true);
+}
 
 /* ---------- 初始化 ---------- */
 async function boot(){
@@ -131,46 +144,60 @@ async function boot(){
   const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
   let sdk = null, used = "", errs = [];
   for (const p of paths){
-    try { sdk = await import(p); used = p; break; }
-    catch (e){ errs.push(p + " ✗"); }
+    try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
+    catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
   }
-  if (!sdk){
-    strip("v" + VER + " · SDK 加载失败（" + errs.join("；") + "）", true);
-    return;
-  }
-  strip("v" + VER + " · SDK 就绪（" + used + "）· 读取当前表…");
+  if (!sdk){ strip("v" + VER + " · SDK 加载失败：" + errs.join("；"), true); return; }
+  mark("SDK 就绪 " + used);
+
   const { bitable } = sdk;
-  if (!bitable || !bitable.base){
-    strip("v" + VER + " · SDK 已加载但没有 bitable.base（可能不在多维表格环境中）", true);
-    return;
-  }
+  if (!bitable || !bitable.base){ strip("v" + VER + " · 无 bitable.base", true); return; }
   api.base = bitable.base;
-  try {
+
+  // 取当前表：三条路，每条 8 秒
+  let table = null, why = [];
+  try { table = await withTimeout(api.base.getActiveTable(), 8000, "getActiveTable"); mark("getActiveTable 成功"); }
+  catch (e){ why.push("getActiveTable: " + (e && e.message)); }
+
+  if (!table){
     try {
-      api.table = await api.base.getActiveTable();
-    } catch (e1){
-      strip("v" + VER + " · getActiveTable 失败，尝试 bridge 上下文…");
-      let ctx = null;
-      try { ctx = await bitable.bridge.getContext(); } catch (e2){}
-      const tid = ctx && (ctx.tableId || ctx.table_id);
-      if (!tid) throw new Error("无法获取当前表：" + (e1 && e1.message));
-      api.table = await api.base.getTable(tid);
-    }
-    strip("v" + VER + " · 已取到表 " + api.table.id + " · 读取表列表…");
-    const list = await api.base.getTableList().catch(() => []);
+      const ctx = await withTimeout(bitable.bridge.getContext(), 8000, "bridge.getContext");
+      mark("bridge.getContext 返回");
+      const tid = ctx && (ctx.tableId || ctx.table_id || (ctx.data && ctx.data.tableId));
+      if (tid){ table = await withTimeout(api.base.getTable(tid), 8000, "getTable"); mark("getTable(" + tid + ") 成功"); }
+      else why.push("bridge 无 tableId: " + JSON.stringify(ctx).slice(0, 120));
+    } catch (e){ why.push("bridge: " + (e && e.message)); }
+  }
+
+  if (!table){
+    try {
+      const list = await withTimeout(api.base.getTableList(), 8000, "getTableList");
+      mark("getTableList 返回 " + (list ? list.length : 0) + " 张表");
+      if (list && list.length){ table = list[0]; why.push("退而使用第一张表: " + (table.name || table.id)); }
+    } catch (e){ why.push("getTableList: " + (e && e.message)); }
+  }
+
+  if (!table){ failBox("取不到表。" + why.join("；")); return; }
+  api.table = table;
+
+  try {
+    const list = await withTimeout(api.base.getTableList(), 8000, "getTableList#2").catch(() => []);
     (list || []).forEach(t => api.tables[t.id] = t.name);
-    api.tableName = api.tables[api.table.id] || "当前表";
-    try { const v = await api.base.getActiveView(); api.viewName = v && v.name ? v.name : ""; } catch (e) {}
-    strip("v" + VER + " · 读取字段定义…");
-    api.fields = await api.table.getFieldMetaList();
-    strip("v" + VER + " · 字段 " + api.fields.length + " 个 · 读取记录…");
+    api.tableName = api.tables[api.table.id] || api.table.name || "当前表";
+    try { const v = await withTimeout(api.base.getActiveView(), 5000, "getActiveView"); api.viewName = v && v.name ? v.name : ""; } catch (e) {}
+    mark("读取字段定义");
+    api.fields = await withTimeout(api.table.getFieldMetaList(), 10000, "getFieldMetaList");
+    mark("字段 " + api.fields.length + " 个，读取记录");
     api.records = await loadAllRecords(api.table);
+    mark("记录 " + api.records.length + " 条");
     api.linkFields = api.fields.filter(f => f.type === 21);
     document.getElementById("hTitle").textContent = api.tableName + " · 关系视图";
-    strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length + " ｜ 双向引用 " + api.linkFields.length + (api.viewName ? " ｜ 视图 " + api.viewName : ""));
+    strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length
+      + " ｜ 双向引用 " + api.linkFields.length + (api.viewName ? " ｜ 视图 " + api.viewName : "")
+      + (api.linkFields.length ? "" : " ｜ 该表没有 type=21 的字段"));
     renderCards();
   } catch (e){
-    strip("v" + VER + " · 读取表格失败：" + (e && e.message), true);
+    failBox((e && e.message) || String(e));
   }
 }
 
