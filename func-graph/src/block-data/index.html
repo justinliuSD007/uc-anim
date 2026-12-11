@@ -57,6 +57,18 @@
 </div>
 <script src="./vendor/api-bundle.js"></script>
 <script>
+/* 消息嗅探：记录宿主与本页之间的所有 postMessage */
+window.__MSGS = [];
+try {
+  window.addEventListener("message", function(e){
+    if (window.__MSGS.length >= 8) return;
+    var d = e.data;
+    var keys = (d && typeof d === "object") ? Object.keys(d).slice(0, 8) : [];
+    window.__MSGS.push({ origin: e.origin, type: (d && d.type) || (d && d.event) || "", keys: keys,
+      sample: (function(){ try { return JSON.stringify(d).slice(0, 90); } catch(x){ return String(d).slice(0, 90); } })() });
+  }, false);
+} catch (e) {}
+
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
 const S = { maxNodes: 40 };
@@ -120,7 +132,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.6";
+const VER = "0.2.7";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -141,7 +153,12 @@ function envInfo(){
   const inFrame = (() => { try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
   let host = "";
   try { host = document.referrer || (window.parent !== window ? "(跨域不可读)" : ""); } catch (e){ host = "(跨域不可读)"; }
-  return "iframe=" + inFrame + " ｜ href=" + location.href.slice(0, 70) + (host ? " ｜ referrer=" + host.slice(0, 50) : "");
+  var msgs = (window.__MSGS || []);
+  var msgInfo = msgs.length
+    ? ("收到 " + msgs.length + " 条消息：" + msgs.slice(0, 2).map(function(m){ return (m.type || m.keys.join(",") || "?") + "@" + m.origin; }).join("；"))
+    : "未收到任何 postMessage";
+  return "iframe=" + inFrame + " ｜ search=" + (location.search || "无") + " ｜ " + msgInfo
+    + " ｜ href=" + location.href.slice(0, 60);
 }
 function failBox(msg){
   strip("v" + VER + " · 失败于「" + (BREAD[BREAD.length - 1] || "启动") + "」：" + msg
@@ -154,7 +171,7 @@ async function boot(){
   let sdk = window.BaseSDK || null, used = "window.BaseSDK（本地打包）", errs = [];
   if (!sdk || !sdk.bitable){
     used = "";
-    const paths = ["./vendor/sdk/index.mjs"];
+    const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
     for (const p of paths){
       try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
       catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
