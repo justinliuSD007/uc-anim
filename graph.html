@@ -140,7 +140,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.5.1";
+const VER = "0.5.2";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -237,17 +237,17 @@ async function boot(){
   api.base = bitable.base;
 
   try {
+    // 1. 当前表（宿主已确认可用）
     mark("取当前表");
-    api.table = await withTimeout(api.base.getActiveTable(), 12000, "getActiveTable");
+    api.table = await withTimeout(api.base.getActiveTable(), 15000, "getActiveTable");
+    api.tableName = api.table.name || api.table.id || "当前表";
 
-    mark("取表列表");
-    try { const list = await withTimeout(api.base.getTableList(), 8000, "getTableList"); (list || []).forEach(t => api.tables[t.id] = t.name); } catch (e) {}
-    api.tableName = api.tables[api.table.id] || api.table.name || "当前表";
-
+    // 2. 字段定义
     mark("取字段定义");
-    api.fields = await withTimeout(api.table.getFieldMetaList(), 12000, "getFieldMetaList");
+    api.fields = await withTimeout(api.table.getFieldMetaList(), 20000, "getFieldMetaList");
     api.linkFields = api.fields.filter(f => f.type === 21);
 
+    // 3. 记录
     mark("取记录");
     api.records = await loadAllRecords(api.table);
 
@@ -255,6 +255,11 @@ async function boot(){
     strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length
       + " ｜ 双向引用 " + api.linkFields.length);
     renderCards();
+
+    // 4. 表名后台补全，失败不影响主流程
+    withTimeout(api.base.getTableList(), 10000, "getTableList")
+      .then(function(list){ (list || []).forEach(function(t){ api.tables[t.id] = t.name || t.id; }); renderCards(); })
+      .catch(function(){});
   } catch (e){
     failBox((e && e.message) || String(e));
   }
@@ -271,7 +276,7 @@ function renderCards(){
   api.linkFields.forEach((f, i) => {
     const color = COLORS[i % COLORS.length];
     const targetId = (f.property && f.property.table_id) || "";
-    const targetName = api.tables[targetId] || (targetId ? "表 " + targetId.slice(-6) : "未指定");
+    const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "未指定");
     let filled = 0, empty = 0, totalLinks = 0; const sample = [];
     api.records.forEach(r => {
       const ids = linkIds(r, f.field_name);
@@ -303,7 +308,7 @@ function drawGraph(field, color){
   svg.innerHTML = "";
   const W = 1000, H = 720;
   const targetId = (field.property && field.property.table_id) || "";
-  const targetName = api.tables[targetId] || "目标表";
+  const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "目标表");
 
   // 收集边
   const edges = [];
