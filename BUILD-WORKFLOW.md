@@ -81,3 +81,64 @@ block/src/
 ## 七、版本记录
 
 每次发版在 `uc-redraw/anim/CHANGELOG.md` 顶部加一条，写清版本号、日期、改了什么、对应上传命令。
+
+---
+
+## 八、内容会话交接（2026-12-11）
+
+内容实现已拆成两个独立工程，放在仓库 `justinliuSD007/uc-anim` 的 `uc-anim/` 与 `func-graph/` 两个目录，各自只有一个 block，不再出现"方向键选 block"的交互。
+
+### 8.1 两个工程
+
+| 工程 | 插件 | block | 页面版本 |
+|---|---|---|---|
+| `uc-anim/` | UC 动画渲染（记录视图） | `blk_6b10e53764c08d30c26b22a1` | v2026-12-03.4 |
+| `func-graph/` | 功能可视化（数据表视图） | `blk_69b37ee54d034cbdebb53ff8` | v0.2.8 |
+
+打包命令：
+
+```powershell
+powershell -File uc-anim\pack.ps1   -Version 1.1.5 -Note "记录视图更新"
+powershell -File func-graph\pack.ps1 -Version 1.1.6 -Note "数据表视图更新"
+```
+
+两个 `pack.ps1` 都自动注入 `OPDEV_TOKEN`，只上传本工程自己的 block。
+
+### 8.2 这一轮的关键改动
+
+1. **SDK 改为传统脚本**：`@lark-base-open/js-sdk` 用 esbuild 打成 IIFE，产物 `vendor/api-bundle.js`（998 KB，全局名 `BaseSDK`）。原因是小组件 WebView 里 ESM 的 `import()` 加载分块失败，RPC 永远等不到响应。
+2. 页面优先取 `window.BaseSDK`，取不到才退回 ESM 加载，两条路都留。
+3. 两个工程各自带 `vendor/`，互不跨目录引用。
+
+### 8.3 未解决的故障与需要确认的事
+
+数据表视图上传一直返回：
+
+```
+Error: invalid parameter
+Code: 1000040126
+```
+
+试过 `main_url` 写 `/block-data/index.html` 与 `/index.html`、完整字段与精简字段、版本 `0.2.6` 与 `1.1.5`，结果相同。同脚本上传记录视图时服务端提示的是"版本要大于 1.1.4"，说明上传管道本身可用，只有数据表视图这个 block 被拒。
+
+怀疑点：后台「多维表格数据表视图」能力仍显示"未完成必填项配置"，小组件版本与更新类型均为空，可能在能力启用前服务端拒绝首版上传。
+
+### 8.4 页面内建的诊断
+
+`func-graph` 页面顶部有一条状态条，会逐行打印：
+
+- 当前版本与所处阶段；
+- SDK 加载路径；
+- `iframe` 状态、`location.search`、宿主 referrer；
+- **收到的 postMessage 条数与样本**。
+
+在真机上打开后，请把那几行文字回传给内容会话。两种结果指向不同的处理方向：
+
+| 状态条显示 | 含义 | 处理方 |
+|---|---|---|
+| `未收到任何 postMessage` | 宿主未建立通道，能力可能未启用 | 打包会话查后台配置 |
+| `收到 N 条消息：…` | 通道已建立，SDK 握手参数不匹配 | 内容会话换 SDK 版本或握手方式 |
+
+### 8.5 旧工程的处理
+
+`block/`、`web/` 与根目录的 `index.html`、`graph.html` 仍保留，用于 GitHub Pages 预览。新工程验证通过后可以删除，避免同一份代码两处维护。
