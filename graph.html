@@ -18,7 +18,7 @@
   header .tab{font-size:12px;padding:2px 8px;border-radius:10px;background:#ffffff22;border:1px solid #ffffff44}
   header .sp{flex:1}
   header button{cursor:pointer;border:1px solid #ffffff44;background:#ffffff1f;color:#fff;border-radius:6px;padding:4px 10px;font-size:12.5px}
-  #strip{padding:4px 12px;font-size:11.5px;color:#6b7280;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #strip{padding:5px 12px;font-size:11.5px;line-height:1.55;color:#6b7280;background:#fafbfc;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;max-height:92px;overflow:auto}
   #strip.warn{color:#9B2C2C;background:#FDECEA}
   main{flex:1;display:flex;min-height:0}
   #side{width:340px;flex:0 0 340px;border-right:1px solid var(--line);background:#fff;overflow:auto;padding:10px}
@@ -132,7 +132,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.7";
+const VER = "0.2.8";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -157,12 +157,14 @@ function envInfo(){
   var msgInfo = msgs.length
     ? ("收到 " + msgs.length + " 条消息：" + msgs.slice(0, 2).map(function(m){ return (m.type || m.keys.join(",") || "?") + "@" + m.origin; }).join("；"))
     : "未收到任何 postMessage";
+  var sample = msgs.length ? ("\n消息样本：" + msgs.slice(0, 3).map(function(m){ return (m.type || m.keys.join(",") || "?") + " @ " + m.origin; }).join("；")) : "";
   return "iframe=" + inFrame + " ｜ search=" + (location.search || "无") + " ｜ " + msgInfo
-    + " ｜ href=" + location.href.slice(0, 60);
+    + " ｜ href=" + location.href.slice(0, 60) + sample;
 }
 function failBox(msg){
-  strip("v" + VER + " · 失败于「" + (BREAD[BREAD.length - 1] || "启动") + "」：" + msg
-    + " ｜ 路径：" + (BREAD.join(" → ") || "-") + " ｜ " + envInfo(), true);
+  var last = BREAD[BREAD.length - 1] || "启动";
+  var head = (msg && msg.indexOf(last) >= 0) ? ("v" + VER + " · " + msg) : ("v" + VER + " · 失败于「" + last + "」：" + msg);
+  strip(head + "\n路径：" + (BREAD.join(" → ") || "-") + "\n" + envInfo(), true);
 }
 
 /* ---------- 初始化 ---------- */
