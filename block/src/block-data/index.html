@@ -139,7 +139,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.4.1";
+const VER = "0.4.2";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -270,8 +270,15 @@ async function boot(){
     if (name === "getFieldMetaList" || name === "getFields") window.__FIELDS = r.data;
   }
 
-  strip("v" + VER + " · 探测结果：\n" + lines.join("\n"), true);
-  mark("探测完成");
+  // 结果直接画在左侧面板，避免被状态条覆盖
+  const box = document.getElementById("cards");
+  const pre = document.createElement("pre");
+  pre.style.cssText = "white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.6;" +
+    "background:#FAFBFC;border:1px solid #E3E6EB;border-radius:8px;padding:10px;margin:0;color:#2d3748";
+  pre.textContent = lines.join("\n");
+  box.innerHTML = "";
+  box.appendChild(pre);
+  strip("v" + VER + " · 探测完成，结果见左侧面板；成功方法 " + (RAW.firstOk || "无"), !RAW.firstOk);
   return;
 
   // 以下为原 SDK 路径，保留备用
