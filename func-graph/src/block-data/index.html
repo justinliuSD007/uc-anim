@@ -123,102 +123,53 @@ function titleOf(rec){
   return (rec.recordId || "").slice(-6);
 }
 async function loadAllRecords(table){
-  const all = [];
-  let pageToken = "";
-  for (let guard = 0; guard < 40; guard++){
-    let res;
-    try { res = await withTimeout(table.getRecords({ pageSize: 500, pageToken: pageToken || undefined }), 15000, "getRecords"); }
-    catch (e) { res = null; }
-    if (!res) break;
-    const list = res.records || (Array.isArray(res) ? res : null);
-    if (!list || !list.length) break;
-    all.push(...list);
-    if (!res.hasMore || !res.pageToken) break;
-    pageToken = res.pageToken;
-  }
-  return all;
-}
-
-/* ---------- 诊断 ---------- */
-const VER = "0.5.2";
-function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
-window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
-window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
-strip("脚本已加载 v" + VER + " · " + envInfo());
-
-/* ---------- 诊断与超时保护 ---------- */
-const BREAD = [];
-function mark(step){ BREAD.push(step); strip("v" + VER + " · 已到：" + step); }
-function withTimeout(promise, ms, label){
-  const p = Promise.resolve(promise);
-  p.catch(() => {});   // 仅抑制"落后方"的未处理拒绝，不改变 p 的返回值
-  return Promise.race([
-    p,
-    new Promise((_, rej) => setTimeout(() => rej(new Error(label + " 超时 " + ms + "ms")), ms))
-  ]);
-}
-function envInfo(){
-  var inFrame = (function(){ try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
-  var msgs = (window.__MSGS || []);
-  var lines = ["iframe=" + inFrame + " ｜ search=" + (location.search || "无")];
-  if (!msgs.length){
-    lines.push("未收到任何 postMessage");
-  } else {
-    lines.push("收到 " + msgs.length + " 条消息，前两条：");
-    msgs.slice(0, 2).forEach(function(m, i){
-      lines.push("  [" + (i + 1) + "] fromParent=" + m.fromParent + " type=" + (m.type || "-")
-        + " keys=" + (m.keys.join(",") || "-") + "\n      " + m.json);
-    });
-  }
-  return lines.join("\n");
-}
-
-function failBox(msg){
-  var last = BREAD[BREAD.length - 1] || "启动";
-  var head = (msg && msg.indexOf(last) >= 0) ? ("v" + VER + " · " + msg) : ("v" + VER + " · 失败于「" + last + "」：" + msg);
-  strip(head + "\n路径：" + (BREAD.join(" → ") || "-") + "\n" + envInfo(), true);
-}
-
-/* ---------- 自建传输层（绕开 SDK 的 iframe-block 协议） ---------- */
-const RAW = {
-  id: 0,
-  pending: new Map(),
-  channel: (function(){
-    try { return crypto.randomUUID(); } catch (e) { return "ch-" + Date.now() + "-" + Math.floor(Math.random()*1e6); }
-  })()
-};
-
-function rawSend(method, params, timeoutMs){
-  var id = ++RAW.id;
-  var msg = {
-    signature: "iframe-block",
-    type: "request",
-    channel: RAW.channel,
-    timestamp: Date.now(),
-    dehydrates: [],
-    payload: JSON.stringify({ id: id, method: method, params: params || {} })
+  const out = [];
+  const push = (list) => {
+    for (const r of (list || [])){
+      if (r && r.recordId && !out.some(x => x.recordId === r.recordId)) out.push(r);
+    }
   };
-  try { window.parent.postMessage(msg, "*"); }
-  catch (e) { return Promise.resolve({ error: "postMessage 失败：" + e.message }); }
-  return new Promise(function(resolve){
-    RAW.pending.set(id, resolve);
-    setTimeout(function(){
-      if (RAW.pending.has(id)) { RAW.pending.delete(id); resolve({ timeout: true, id: id }); }
-    }, timeoutMs || 6000);
-  });
-}
 
-try {
-  window.addEventListener("message", function(e){
-    var d = e.data;
-    if (!d || d.type !== "response" || !d.payload) return;
-    var p;
-    try { p = (typeof d.payload === "string") ? JSON.parse(d.payload) : d.payload; } catch (x) { return; }
-    if (!p || p.id == null) return;
-    var r = RAW.pending.get(p.id);
-    if (r) { RAW.pending.delete(p.id); r(p); }
-  }, false);
-} catch (e) {}
+  // 路线一：getRecords 分页，单页 100
+  try {
+    let pageToken = "";
+    for (let i = 0; i < 30; i++){
+      const res = await withTimeout(table.getRecords({ pageSize: 100, pageToken: pageToken || undefined }), 12000, "getRecords");
+      const list = (res && (res.records || res.items)) || [];
+      push(list);
+      if (!res || !res.hasMore || !res.pageToken) break;
+      pageToken = res.pageToken;
+    }
+    if (out.length){ RAW.loadPath = "getRecords"; return out; }
+  } catch (e) { RAW.loadErr = (e && e.message) || "getRecords 失败"; }
+
+  // 路线二：先取 id 列表，再批量取记录
+  try {
+    const ids = await withTimeout(table.getRecordIdList(), 12000, "getRecordIdList");
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200));
+    for (const c of chunks){
+      const list = await withTimeout(table.getRecordsByIds(c), 12000, "getRecordsByIds");
+      push(list);
+    }
+    if (out.length){ RAW.loadPath = "getRecordIdList+getRecordsByIds"; return out; }
+  } catch (e) { RAW.loadErr = (RAW.loadErr || "") + "；" + ((e && e.message) || "getRecordsByIds 失败"); }
+
+  // 路线三：getRecordsByPage
+  try {
+    let pageToken = "";
+    for (let i = 0; i < 30; i++){
+      const res = await withTimeout(table.getRecordsByPage({ pageSize: 100, pageToken: pageToken || undefined }), 12000, "getRecordsByPage");
+      const list = (res && (res.records || res.items)) || [];
+      push(list);
+      if (!res || !res.hasMore || !res.pageToken) break;
+      pageToken = res.pageToken;
+    }
+    if (out.length){ RAW.loadPath = "getRecordsByPage"; return out; }
+  } catch (e) { RAW.loadErr = (RAW.loadErr || "") + "；" + ((e && e.message) || "getRecordsByPage 失败"); }
+
+  throw new Error("三种取记录方式都失败：" + (RAW.loadErr || "未知"));
+}
 
 /* ---------- 初始化 ---------- */
 async function boot(){
@@ -253,7 +204,7 @@ async function boot(){
 
     document.getElementById("hTitle").textContent = api.tableName + " · 关系视图";
     strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length
-      + " ｜ 双向引用 " + api.linkFields.length);
+      + " ｜ 双向引用 " + api.linkFields.length + " ｜ 取数 " + (RAW.loadPath || "-"));
     renderCards();
 
     // 4. 表名后台补全，失败不影响主流程
