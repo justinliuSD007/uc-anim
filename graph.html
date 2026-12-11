@@ -77,7 +77,7 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.5.6";
+const VER = "0.5.7";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -233,7 +233,10 @@ async function boot(){
     // 2. 字段定义
     mark("取字段定义");
     api.fields = await withTimeout(api.table.getFieldMetaList(), 20000, "getFieldMetaList");
-    api.linkFields = api.fields.filter(f => f.type === 21);
+    api.linkFields = api.fields.filter(function(f){
+      if (f.property && (f.property.table_id || f.property.tableId)) return true;
+      return f.type === 21 || f.type === 18;
+    });
 
     // 3. 记录
     mark("取记录");
@@ -258,7 +261,8 @@ function renderCards(){
   const box = document.getElementById("cards");
   box.innerHTML = "";
   if (!api.linkFields.length){
-    box.innerHTML = '<div style="color:#9aa3b5;font-size:12.5px;padding:8px">这张表没有双向引用字段</div>';
+    var summary = (api.fields || []).map(function(f){ return f.name + ":" + f.type + (f.property && (f.property.table_id||f.property.tableId) ? "→关联" : ""); }).join(" ｜ ");
+    box.innerHTML = '<div style="color:#9aa3b5;font-size:12.5px;padding:8px;line-height:1.8">没有识别到双向引用字段<br>字段清单：<br>' + summary + '</div>';
     return;
   }
   api.linkFields.forEach((f, i) => {
