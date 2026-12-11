@@ -55,6 +55,7 @@
     </div>
   </main>
 </div>
+<script src="../block/vendor/api-bundle.js"></script>
 <script>
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -119,7 +120,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.5";
+const VER = "0.2.6";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -149,14 +150,20 @@ function failBox(msg){
 
 /* ---------- 初始化 ---------- */
 async function boot(){
-  strip("v" + VER + " · 导入 Base SDK…");
-  const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
-  let sdk = null, used = "", errs = [];
-  for (const p of paths){
-    try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
-    catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
+  strip("v" + VER + " · 检查 Base SDK…");
+  let sdk = window.BaseSDK || null, used = "window.BaseSDK（本地打包）", errs = [];
+  if (!sdk || !sdk.bitable){
+    used = "";
+    const paths = ["../block/vendor/sdk/index.mjs", "./vendor/sdk/index.mjs"];
+    for (const p of paths){
+      try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
+      catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
+    }
   }
-  if (!sdk){ strip("v" + VER + " · SDK 加载失败（" + paths.join(" / ") + "）：" + (errs.join("；") || "导入返回空值"), true); return; }
+  if (!sdk || !sdk.bitable){
+    strip("v" + VER + " · SDK 加载失败（api-bundle 与 ESM 都不可用）：" + (errs.join("；") || "BaseSDK 全局不存在"), true);
+    return;
+  }
   mark("SDK 就绪 " + used);
 
   const { bitable } = sdk;
