@@ -77,7 +77,7 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.6.1";
+const VER = "0.6.2";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -278,7 +278,7 @@ function renderCards(){
     const div = document.createElement("div");
     div.className = "card";
     div.dataset.i = String(i);
-    div.innerHTML = '<div class="t"><i style="background:' + color + '"></i>' + f.field_name + '</div>'
+    div.innerHTML = '<div class="t"><i style="background:' + color + '"></i>' + (f.name || f.id) + '</div>'
       + '<div class="tg">→ ' + targetName + '</div>'
       + '<div class="num"><span>已关联 <b>' + filled + '</b></span><span>空 <b>' + empty + '</b></span><span>边 <b>' + totalLinks + '</b></span></div>'
       + (sample.length ? '<div class="sample">样本：' + sample.join("、") + '</div>' : "");
