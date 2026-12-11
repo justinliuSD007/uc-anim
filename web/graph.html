@@ -77,7 +77,7 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.6.0";
+const VER = "0.6.1";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -118,7 +118,7 @@ function titleOf(rec){
   const fs = api.fields || [];
   for (const f of fs){
     if (f.type === 1 || f.type === 20 || f.type === 13){
-      const t = asText(rec.fields[f.field_name]);
+      const t = asText(rec.fields[f.id]);
       if (t) return t.length > 26 ? t.slice(0, 26) + "…" : t;
     }
   }
@@ -267,11 +267,11 @@ function renderCards(){
   }
   api.linkFields.forEach((f, i) => {
     const color = COLORS[i % COLORS.length];
-    const targetId = (f.property && f.property.table_id) || "";
+    const targetId = (f.property && (f.property.tableId || f.property.table_id)) || "";
     const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "未指定");
     let filled = 0, empty = 0, totalLinks = 0; const sample = [];
     api.records.forEach(r => {
-      const ids = linkIds(r, f.field_name);
+      const ids = linkIds(r, f.id);
       if (ids.length){ filled++; totalLinks += ids.length; if (sample.length < 2) sample.push(titleOf(r)); }
       else empty++;
     });
@@ -299,13 +299,13 @@ function drawGraph(field, color){
   const svg = document.getElementById("graph");
   svg.innerHTML = "";
   const W = 1000, H = 720;
-  const targetId = (field.property && field.property.table_id) || "";
+  const targetId = (field.property && (field.property.tableId || field.property.table_id)) || "";
   const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "目标表");
 
   // 收集边
   const edges = [];
   for (const r of api.records){
-    const ids = linkIds(r, field.field_name);
+    const ids = linkIds(r, field.id);
     if (ids.length) edges.push({ from: r, ids });
     if (edges.length > 2000) break;
   }
@@ -318,7 +318,7 @@ function drawGraph(field, color){
   el("circle", { cx, cy, r: 24, fill: color }, svg);
   tx(svg, cx, cy + 4, String(shown.length), 13, "#fff", "middle", "700");
   tx(svg, cx, cy + 54, api.tableName, 12.5, "#3F4A5C", "middle", "700");
-  tx(svg, cx, cy + 70, field.field_name, 11, color, "middle", "600");
+  tx(svg, cx, cy + 70, field.name || field.id, 11, color, "middle", "600");
   tx(svg, cx, cy + 86, "→ " + targetName, 10.5, "#9aa3b5", "middle", "400");
 
   // 叶节点环形排布
@@ -338,7 +338,7 @@ function drawGraph(field, color){
   if (rest > 0){
     tx(svg, cx, H - 24, "仅显示前 " + shown.length + " 条，还有 " + rest + " 条未画出", 11.5, "#9aa3b5", "middle", "400");
   }
-  setStrip("字段「" + field.field_name + "」→ " + targetName + " ｜ 已画出 " + shown.length + " 条关联" + (rest ? "（余 " + rest + "）" : ""));
+  setStrip("字段「" + (field.name || field.id) + "」→ " + targetName + " ｜ 已画出 " + shown.length + " 条关联" + (rest ? "（余 " + rest + "）" : ""));
 }
 
 /* ---------- 事件 ---------- */
