@@ -178,8 +178,71 @@ function failBox(msg){
   strip(head + "\n路径：" + (BREAD.join(" → ") || "-") + "\n" + envInfo(), true);
 }
 
+/* ---------- 自建传输层（绕开 SDK 的 iframe-block 协议） ---------- */
+const RAW = {
+  id: 0,
+  pending: new Map(),
+  channel: (function(){
+    try { return crypto.randomUUID(); } catch (e) { return "ch-" + Date.now() + "-" + Math.floor(Math.random()*1e6); }
+  })()
+};
+
+function rawSend(method, params, timeoutMs){
+  var id = ++RAW.id;
+  var msg = {
+    signature: "iframe-block",
+    type: "request",
+    channel: RAW.channel,
+    timestamp: Date.now(),
+    dehydrates: [],
+    payload: JSON.stringify({ id: id, method: method, params: params || {} })
+  };
+  try { window.parent.postMessage(msg, "*"); }
+  catch (e) { return Promise.resolve({ error: "postMessage 失败：" + e.message }); }
+  return new Promise(function(resolve){
+    RAW.pending.set(id, resolve);
+    setTimeout(function(){
+      if (RAW.pending.has(id)) { RAW.pending.delete(id); resolve({ timeout: true, id: id }); }
+    }, timeoutMs || 6000);
+  });
+}
+
+try {
+  window.addEventListener("message", function(e){
+    var d = e.data;
+    if (!d || d.type !== "response" || !d.payload) return;
+    var p;
+    try { p = (typeof d.payload === "string") ? JSON.parse(d.payload) : d.payload; } catch (x) { return; }
+    if (!p || p.id == null) return;
+    var r = RAW.pending.get(p.id);
+    if (r) { RAW.pending.delete(p.id); r(p); }
+  }, false);
+} catch (e) {}
+
 /* ---------- 初始化 ---------- */
 async function boot(){
+  strip("v" + VER + " · 探测宿主方法…");
+  const probes = ["getEnv", "bridge.getEnv", "getBaseInfo", "getContext",
+                  "getActiveTable", "base.getActiveTable", "getTableList", "getBaseUserId"];
+  const lines = [];
+  for (const m of probes){
+    const r = await rawSend(m, {}, 4000);
+    if (r && r.timeout){ lines.push(m + " → 超时"); continue; }
+    if (r && r.error){ lines.push(m + " → " + r.error); continue; }
+    const ok = r && r.success !== false;
+    let brief = "";
+    try { brief = JSON.stringify(r && r.data).slice(0, 60); } catch (e) { brief = String(r && r.data); }
+    lines.push(m + " → " + (ok ? "成功 " : "失败 ") + (r && r.code ? ("code=" + r.code + " ") : "") + brief);
+    if (ok) RAW.firstOk = m;
+  }
+  strip("v" + VER + " · 方法探测结果：\n" + lines.join("\n"), !RAW.firstOk);
+  if (RAW.firstOk){
+    window.__RAW_READY = true;
+    mark("自建传输可用，首个成功方法 " + RAW.firstOk);
+    // 传输层通了就不必再走 SDK
+    return;
+  }
+
   strip("v" + VER + " · 检查 Base SDK…");
   let sdk = window.BaseSDK || null, used = "window.BaseSDK（本地打包）", errs = [];
   if (!sdk || !sdk.bitable){
