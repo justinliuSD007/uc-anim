@@ -119,23 +119,31 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.3";
+const VER = "0.2.4";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
-strip("脚本已加载 v" + VER + " · 准备导入 SDK…");
+strip("脚本已加载 v" + VER + " · " + envInfo());
 
 /* ---------- 诊断与超时保护 ---------- */
 const BREAD = [];
 function mark(step){ BREAD.push(step); strip("v" + VER + " · 已到：" + step); }
 function withTimeout(promise, ms, label){
+  const guarded = Promise.resolve(promise).catch(() => {});   // 吞掉落后的拒绝，避免误报
   return Promise.race([
-    Promise.resolve(promise),
+    guarded,
     new Promise((_, rej) => setTimeout(() => rej(new Error(label + " 超时 " + ms + "ms")), ms))
   ]);
 }
+function envInfo(){
+  const inFrame = (() => { try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
+  let host = "";
+  try { host = document.referrer || (window.parent !== window ? "(跨域不可读)" : ""); } catch (e){ host = "(跨域不可读)"; }
+  return "iframe=" + inFrame + " ｜ href=" + location.href.slice(0, 70) + (host ? " ｜ referrer=" + host.slice(0, 50) : "");
+}
 function failBox(msg){
-  strip("v" + VER + " · 失败于「" + (BREAD[BREAD.length - 1] || "启动") + "」：" + msg + " ｜ 路径：" + (BREAD.join(" → ") || "-"), true);
+  strip("v" + VER + " · 失败于「" + (BREAD[BREAD.length - 1] || "启动") + "」：" + msg
+    + " ｜ 路径：" + (BREAD.join(" → ") || "-") + " ｜ " + envInfo(), true);
 }
 
 /* ---------- 初始化 ---------- */
@@ -153,6 +161,16 @@ async function boot(){
   const { bitable } = sdk;
   if (!bitable || !bitable.base){ strip("v" + VER + " · 无 bitable.base", true); return; }
   api.base = bitable.base;
+
+  // RPC 探针
+  try {
+    await withTimeout(bitable.bridge.getEnv(), 5000, "bridge.getEnv");
+    mark("RPC 探针通过（bridge.getEnv）");
+  } catch (e){
+    mark("RPC 探针失败：" + (e && e.message));
+    strip("v" + VER + " · SDK 已加载但 RPC 不通：" + (e && e.message) + " ｜ " + envInfo(), true);
+    return;
+  }
 
   // 取当前表：三条路，每条 8 秒
   let table = null, why = [];
