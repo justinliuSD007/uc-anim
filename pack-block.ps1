@@ -1,6 +1,8 @@
 ﻿param(
   [Parameter(Mandatory=$true)][string]$Version,
   [string]$Note = "内容更新",
+  [ValidateSet("record","data")]
+  [string]$View = "record",
   [switch]$SkipUpload
 )
 
@@ -51,7 +53,17 @@ if ($SkipUpload) {
   exit 0
 }
 
+$cfg = Join-Path $block "src\project.config.json"
+$cfgBak = $cfg + ".bak"
+Copy-Item $cfg $cfgBak -Force
+$target = if ($View -eq "data") { "block-data/index" } else { "block/index" }
+$json = [System.IO.File]::ReadAllText($cfg, [System.Text.Encoding]::UTF8)
+$json = [regex]::Replace($json, '"blocks":\s*\[[^\]]*\]', '"blocks": ["' + $target + '"]')
+[System.IO.File]::WriteAllText($cfg, $json, (New-Object System.Text.UTF8Encoding($false)))
+Write-Output ("      本次上传的 block：" + $target)
+
 Write-Output "[4/4] 上传版本 $Version"
+
 $tokenFile = Join-Path $env:USERPROFILE ".dsh\secrets\opdev_token.txt"
 if (Test-Path $tokenFile) {
   $env:OPDEV_TOKEN = (Get-Content $tokenFile -Raw).Trim()
@@ -79,4 +91,5 @@ try {
   }
 } finally {
   Pop-Location
+  if (Test-Path $cfgBak) { Move-Item $cfgBak $cfg -Force }
 }
