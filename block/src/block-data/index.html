@@ -139,7 +139,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "1.1.0";
+const VER = "0.4.1";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -221,28 +221,60 @@ try {
 
 /* ---------- 初始化 ---------- */
 async function boot(){
-  strip("v" + VER + " · 探测宿主方法…");
-  const probes = ["getEnv", "bridge.getEnv", "getBaseInfo", "getContext",
-                  "getActiveTable", "base.getActiveTable", "getTableList", "getBaseUserId"];
+  strip("v" + VER + " · 读取宿主上下文…");
   const lines = [];
-  for (const m of probes){
-    const r = await rawSend(m, {}, 4000);
-    if (r && r.timeout){ lines.push(m + " → 超时"); continue; }
-    if (r && r.error){ lines.push(m + " → " + r.error); continue; }
-    const ok = r && r.success !== false;
+
+  const ctx = await rawSend("getContext", {}, 5000);
+  let ctxData = null;
+  if (ctx && !ctx.timeout && ctx.success !== false){
+    ctxData = ctx.data;
     let brief = "";
-    try { brief = JSON.stringify(r && r.data).slice(0, 60); } catch (e) { brief = String(r && r.data); }
-    lines.push(m + " → " + (ok ? "成功 " : "失败 ") + (r && r.code ? ("code=" + r.code + " ") : "") + brief);
-    if (ok) RAW.firstOk = m;
-  }
-  strip("v" + VER + " · 方法探测结果：\n" + lines.join("\n"), !RAW.firstOk);
-  if (RAW.firstOk){
-    window.__RAW_READY = true;
-    mark("自建传输可用，首个成功方法 " + RAW.firstOk);
-    // 传输层通了就不必再走 SDK
-    return;
+    try { brief = JSON.stringify(ctxData).slice(0, 300); } catch (e) { brief = String(ctxData); }
+    lines.push("getContext → 成功 " + brief);
+  } else {
+    lines.push("getContext → " + (ctx && ctx.timeout ? "超时" : JSON.stringify(ctx).slice(0, 120)));
   }
 
+  // 从上下文里提取 tableId / viewId
+  const pick = (obj, keys) => {
+    if (!obj) return "";
+    const walk = (o, depth) => {
+      if (!o || depth > 3) return "";
+      for (const k of keys) if (o[k]) return o[k];
+      for (const k in o) { if (typeof o[k] === "object") { const v = walk(o[k], depth + 1); if (v) return v; } }
+      return "";
+    };
+    return walk(obj, 0);
+  };
+  const tableId = pick(ctxData, ["tableId", "table_id"]);
+  const viewId = pick(ctxData, ["viewId", "view_id"]);
+  lines.push("解析结果：tableId=" + (tableId || "无") + " viewId=" + (viewId || "无"));
+
+  // 探测取数方法
+  const probes = [
+    ["getTableMetaList", {}],
+    ["getFieldMetaList", { tableId: tableId }],
+    ["getFields", { tableId: tableId }],
+    ["getRecords", { tableId: tableId, viewId: viewId }],
+    ["getRecordList", { tableId: tableId, viewId: viewId }],
+    ["getTableData", { tableId: tableId, viewId: viewId }],
+    ["getViewMetaList", { tableId: tableId }]
+  ];
+  for (const [name, params] of probes){
+    const r = await rawSend(name, params, 2500);
+    if (r && r.timeout) { lines.push(name + " → 超时"); continue; }
+    if (r && r.success === false) { lines.push(name + " → 失败 " + (r.code || "") + " " + (r.message || "")); continue; }
+    let brief = "";
+    try { brief = JSON.stringify(r && r.data).slice(0, 160); } catch (e) { brief = String(r && r.data); }
+    lines.push(name + " → 成功 " + brief);
+    if (name === "getFieldMetaList" || name === "getFields") window.__FIELDS = r.data;
+  }
+
+  strip("v" + VER + " · 探测结果：\n" + lines.join("\n"), true);
+  mark("探测完成");
+  return;
+
+  // 以下为原 SDK 路径，保留备用
   strip("v" + VER + " · 检查 Base SDK…");
   let sdk = window.BaseSDK || null, used = "window.BaseSDK（本地打包）", errs = [];
   if (!sdk || !sdk.bitable){
