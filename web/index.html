@@ -888,7 +888,7 @@ async function initBase(){
     window.__sdkOk = "官方 API 已加载";
   }else{
     try{
-      sdk = await import("./vendor/sdk/index.mjs");
+      sdk = window.BaseSDK || await import("./vendor/sdk/index.mjs");
       window.__sdkSrc = "js-sdk";
       window.__sdkOk = "通用 SDK 已加载";
     }catch(e){
