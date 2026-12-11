@@ -119,7 +119,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.4";
+const VER = "0.2.5";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -129,9 +129,10 @@ strip("脚本已加载 v" + VER + " · " + envInfo());
 const BREAD = [];
 function mark(step){ BREAD.push(step); strip("v" + VER + " · 已到：" + step); }
 function withTimeout(promise, ms, label){
-  const guarded = Promise.resolve(promise).catch(() => {});   // 吞掉落后的拒绝，避免误报
+  const p = Promise.resolve(promise);
+  p.catch(() => {});   // 仅抑制"落后方"的未处理拒绝，不改变 p 的返回值
   return Promise.race([
-    guarded,
+    p,
     new Promise((_, rej) => setTimeout(() => rej(new Error(label + " 超时 " + ms + "ms")), ms))
   ]);
 }
@@ -155,7 +156,7 @@ async function boot(){
     try { sdk = await withTimeout(import(p), 12000, "import " + p); used = p; break; }
     catch (e){ errs.push(p + " ✗ " + (e && e.message)); }
   }
-  if (!sdk){ strip("v" + VER + " · SDK 加载失败：" + errs.join("；"), true); return; }
+  if (!sdk){ strip("v" + VER + " · SDK 加载失败（" + paths.join(" / ") + "）：" + (errs.join("；") || "导入返回空值"), true); return; }
   mark("SDK 就绪 " + used);
 
   const { bitable } = sdk;
