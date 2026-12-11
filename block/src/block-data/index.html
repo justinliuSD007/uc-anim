@@ -63,9 +63,16 @@ try {
   window.addEventListener("message", function(e){
     if (window.__MSGS.length >= 8) return;
     var d = e.data;
-    var keys = (d && typeof d === "object") ? Object.keys(d).slice(0, 8) : [];
-    window.__MSGS.push({ origin: e.origin, type: (d && d.type) || (d && d.event) || "", keys: keys,
-      sample: (function(){ try { return JSON.stringify(d).slice(0, 90); } catch(x){ return String(d).slice(0, 90); } })() });
+    var keys = (d && typeof d === "object") ? Object.keys(d).slice(0, 10) : [];
+    var json = "";
+    try { json = JSON.stringify(d); } catch (x) { json = String(d); }
+    window.__MSGS.push({
+      origin: e.origin,
+      fromParent: (function(){ try { return e.source === window.parent; } catch(x){ return "?"; } })(),
+      type: (d && d.type) || (d && d.event) || "",
+      keys: keys,
+      json: json.slice(0, 420)
+    });
   }, false);
 } catch (e) {}
 
@@ -132,7 +139,7 @@ async function loadAllRecords(table){
 }
 
 /* ---------- 诊断 ---------- */
-const VER = "0.2.8";
+const VER = "1.1.0";
 function strip(msg, warn){ const s=document.getElementById("strip"); if(!s) return; s.textContent=msg; s.className=warn?"warn":""; }
 window.addEventListener("error", e=>strip("运行错误：" + (e.message||"") + " @" + (e.filename||"").split("/").pop() + ":" + (e.lineno||0), true));
 window.addEventListener("unhandledrejection", e=>failBox(String((e.reason&&e.reason.message)||e.reason)));
@@ -150,17 +157,21 @@ function withTimeout(promise, ms, label){
   ]);
 }
 function envInfo(){
-  const inFrame = (() => { try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
-  let host = "";
-  try { host = document.referrer || (window.parent !== window ? "(跨域不可读)" : ""); } catch (e){ host = "(跨域不可读)"; }
+  var inFrame = (function(){ try { return window.parent && window.parent !== window; } catch (e){ return "?"; } })();
   var msgs = (window.__MSGS || []);
-  var msgInfo = msgs.length
-    ? ("收到 " + msgs.length + " 条消息：" + msgs.slice(0, 2).map(function(m){ return (m.type || m.keys.join(",") || "?") + "@" + m.origin; }).join("；"))
-    : "未收到任何 postMessage";
-  var sample = msgs.length ? ("\n消息样本：" + msgs.slice(0, 3).map(function(m){ return (m.type || m.keys.join(",") || "?") + " @ " + m.origin; }).join("；")) : "";
-  return "iframe=" + inFrame + " ｜ search=" + (location.search || "无") + " ｜ " + msgInfo
-    + " ｜ href=" + location.href.slice(0, 60) + sample;
+  var lines = ["iframe=" + inFrame + " ｜ search=" + (location.search || "无")];
+  if (!msgs.length){
+    lines.push("未收到任何 postMessage");
+  } else {
+    lines.push("收到 " + msgs.length + " 条消息，前两条：");
+    msgs.slice(0, 2).forEach(function(m, i){
+      lines.push("  [" + (i + 1) + "] fromParent=" + m.fromParent + " type=" + (m.type || "-")
+        + " keys=" + (m.keys.join(",") || "-") + "\n      " + m.json);
+    });
+  }
+  return lines.join("\n");
 }
+
 function failBox(msg){
   var last = BREAD[BREAD.length - 1] || "启动";
   var head = (msg && msg.indexOf(last) >= 0) ? ("v" + VER + " · " + msg) : ("v" + VER + " · 失败于「" + last + "」：" + msg);
