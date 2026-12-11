@@ -77,7 +77,7 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.5.7";
+const VER = "0.6.0";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -211,16 +211,16 @@ async function loadAllRecords(table){
 /* ---------- 初始化 ---------- */
 async function boot(){
   strip("v" + VER + " · 载入 SDK…");
-  let api = null, used = "";
-  if (window.BlockBitable && window.BlockBitable.bitable){ api = window.BlockBitable; used = "block-bundle（本地）"; }
-  else if (window.BaseSDK && window.BaseSDK.bitable){ api = window.BaseSDK; used = "api-bundle（本地）"; }
+  let sdk = null, used = "";
+  if (window.BlockBitable && window.BlockBitable.bitable){ sdk = window.BlockBitable; used = "block-bundle（本地）"; }
+  else if (window.BaseSDK && window.BaseSDK.bitable){ sdk = window.BaseSDK; used = "api-bundle（本地）"; }
   else {
-    try { api = await withTimeout(import("./vendor/sdk/index.mjs"), 10000, "ESM 载入"); used = "ESM"; }
+    try { sdk = await withTimeout(import("./vendor/sdk/index.mjs"), 10000, "ESM 载入"); used = "ESM"; }
     catch (e) { failBox("SDK 载入失败：" + (e && e.message)); return; }
   }
   mark("SDK 就绪 " + used);
 
-  const bitable = api.bitable;
+  const bitable = sdk.bitable;
   if (!bitable || !bitable.base){ failBox("SDK 无 bitable.base（" + used + "）"); return; }
   api.base = bitable.base;
 
