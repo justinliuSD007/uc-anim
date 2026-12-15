@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.8.2";
+  var VER = "0.8.3";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {} };
@@ -337,8 +337,8 @@
       var ok = confirm("把「" + child.code + " " + child.name + "」挂到\n「" + parent.code + " " + parent.name + "」下？\n\n将写入表字段「所属一级功能」，双向引用会自动回写对端。");
       if (!ok) return;
       var fieldId = F.parent.id;
-      // link 字段写入值形态：Array<{ recordIds, tableId, text, type }>
-      var value = [{ recordIds: [parentId], tableId: tableId, text: parent.code + " " + parent.name, type: "text" }];
+      // link 字段写入值形态：单个 IOpenLink { text, type, recordIds, tableId }
+      var value = { recordIds: [parentId], tableId: tableId, text: parent.code + " " + parent.name, type: "text" };
       api.table.setCellValue(fieldId, childId, value).then(function(res){
         if (res === false) throw new Error("返回 false");
         return verifyParent(childId, parentId);
