@@ -102,6 +102,7 @@
 </div>
 <script src="./vendor/block-bundle.js"></script>
 <script src="./vendor/api-bundle.js"></script>
+<script src="./tree.js"></script>
 <script>
 /* 消息嗅探：记录宿主与本页之间的所有 postMessage */
 window.__MSGS = [];
@@ -122,7 +123,13 @@ try {
   }, false);
 } catch (e) {}
 
-const VER = "0.7.2";
+const TBL_NAMES = {
+  "tblgRfS5du79CgOz":"A01_产品特性域","tblutN2gHvKfpH5U":"A02_运行场景","tblFma917lTOMYRT":"A03_相关方",
+  "tbl2gY1r6Cr736X2":"A04_场景用例","tblJdMftfNNUgyv4":"A05_行为表","tblBN1Y5XciDkFlt":"A06_接口信息表",
+  "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
+  "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
+};
+const VER = "0.7.3";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -318,7 +325,7 @@ function renderCards(){
   api.linkFields.forEach((f, i) => {
     const color = COLORS[i % COLORS.length];
     const targetId = (f.property && (f.property.tableId || f.property.table_id)) || "";
-    const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "未指定");
+    const targetName = api.tables[targetId] || TBL_NAMES[targetId] || (targetId ? targetId.slice(-6) : "未指定");
     let filled = 0, empty = 0, totalLinks = 0; const sample = [];
     api.records.forEach(r => {
       const ids = linkIds(r, f.id);
@@ -350,7 +357,7 @@ function drawGraph(field, color){
   svg.innerHTML = "";
   const W = 1000, H = 720;
   const targetId = (field.property && (field.property.tableId || field.property.table_id)) || "";
-  const targetName = api.tables[targetId] || (targetId ? targetId.slice(-6) : "目标表");
+  const targetName = api.tables[targetId] || TBL_NAMES[targetId] || (targetId ? targetId.slice(-6) : "目标表");
 
   // 收集边
   const edges = [];
