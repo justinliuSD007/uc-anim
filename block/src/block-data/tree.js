@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.3";
+  var VER = "0.9.4";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {} };
@@ -396,13 +396,20 @@
       try {
         var sdk = api.sdk || window.BlockBitable;
         var ui = sdk && sdk.bitable && sdk.bitable.ui;
-        var p = (ui && ui.switchToView) ? ui.switchToView("tbl2gY1r6Cr736X2", "vewoqaXB09")
-              : (ui && ui.switchToTable ? ui.switchToTable("tbl2gY1r6Cr736X2") : null);
+        var done = function(ok){
+          if (ok === false && typeof toast === "function") toast("宿主未允许打开", true);
+        };
+        var p = null;
+        if (ui && ui.showRecordDetailDialog){
+          p = ui.showRecordDetailDialog({ tableId: "tbl2gY1r6Cr736X2", recordId: ucId });
+        } else if (ui && ui.switchToView){
+          p = ui.switchToView("tbl2gY1r6Cr736X2", "vewoqaXB09");
+        } else if (ui && ui.switchToTable){
+          p = ui.switchToTable("tbl2gY1r6Cr736X2");
+        }
         if (!p){ if (typeof toast === "function") toast("宿主未提供跳转能力", true); return; }
-        Promise.resolve(p).then(function(ok){
-          if (ok === false && typeof toast === "function") toast("宿主未允许跳转", true);
-        }).catch(function(e){ if (typeof toast === "function") toast("跳转失败：" + e.message, true); });
-      } catch (e){ if (typeof toast === "function") toast("跳转失败：" + e.message, true); }
+        Promise.resolve(p).then(done).catch(function(e){ if (typeof toast === "function") toast("打开失败：" + e.message, true); });
+      } catch (e){ if (typeof toast === "function") toast("打开失败：" + e.message, true); }
     }
 
     function openUC(ucId){
@@ -466,7 +473,7 @@
     }
 
     function behBlock(title, pack, empty){
-      if (!pack.list.length) return '<div class="d-sec"><h5>' + title + '（0）</h5><div class="d-empty">' + empty + '</div></div>';
+      if (!pack.list.length) return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（0）</span><span class="tag ro">只读</span></h5><div class="d-empty">' + empty + '</div></div>';
       var byUc = {}, order = [];
       pack.list.forEach(function(x){
         if (!x.ucs.length){ (byUc["_none"] = byUc["_none"] || []).push(x.b); order.indexOf("_none") < 0 && order.push("_none"); }
@@ -475,7 +482,7 @@
           (byUc[u.id] = byUc[u.id] || []).push(x.b);
         });
       });
-      var html = '<div class="d-sec"><h5>' + title + '（' + pack.list.length + '）</h5>';
+      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span><span class="tag ro">只读</span></h5>';
       order.forEach(function(k){
         var u = k === "_none" ? null : REF.uc[k];
         html += '<div class="beh-group"><div class="bg-h">'
@@ -483,6 +490,39 @@
           + '</div><ul class="d-list">' + byUc[k].map(function(b){ return '<li>' + esc(b.code + " " + b.name) + (b.subj ? ' <span class="dom">' + esc(b.subj) + '</span>' : "") + '</li>'; }).join("") + '</ul></div>';
       });
       return html + '</div>';
+    }
+
+    function sectionRO(title, body){
+      return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '</span><span class="tag ro">只读</span></h5>' + body + '</div>';
+    }
+    function sectionEdit(key, title, value){
+      return '<div class="d-sec ed" data-edit="' + key + '">'
+        + '<h5><span class="sec-t">' + title + '</span><span class="tag ed">可编辑</span>'
+        + '<button class="mini-edit" data-edit="' + key + '">编辑</button></h5>'
+        + '<div class="ed-view"><p>' + (esc(value) || "—") + '</p></div>'
+        + '<div class="ed-form"><textarea rows="3">' + esc(value || "") + '</textarea>'
+        + '<div class="ed-acts"><button class="ed-save" data-edit="' + key + '">保存</button><button class="ed-cancel">取消</button></div></div>'
+        + '</div>';
+    }
+
+    function saveField(id, key, val){
+      var map = { def: F.def, req: F.req, con: F.con };
+      var f = map[key];
+      if (!f) return;
+      api.table.setCellValue(f.id, id, val).then(function(res){
+        if (res === false) throw new Error("返回 false");
+        return loadAllRecords(api.table);
+      }).then(function(recs){
+        api.records = recs; build();
+        var n2 = nodes[id] || {};
+        var now = key === "def" ? n2.def : key === "req" ? n2.req : n2.con;
+        if ((now || "") !== (val || "")) throw new Error("回读内容不一致");
+        if (typeof toast === "function") toast("已保存「" + (key === "def" ? "功能定义" : key === "req" ? "功能性能要求" : "实现约束") + "」", false);
+        render(document.getElementById("treeSearch").value, onlyGap);
+        showDetail(id);
+      }).catch(function(err){
+        if (typeof toast === "function") toast("保存失败：" + ((err && err.message) || err), true);
+      });
     }
 
     function showDetail(id){
@@ -496,15 +536,39 @@
         + (n.domains.length ? n.domains.map(function(x){ return '<span class="bd">' + esc(x) + '</span>'; }).join("") : '')
         + '</div>'
         + (n.gaps.length ? '<div class="d-gap"><b>数据缺口</b><ul>' + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>' : '')
-        + (n.parent ? '<div class="d-sec"><h5>所属一级功能</h5><p>' + esc(n.parent.code + " " + n.parent.name) + '</p></div>' : '')
-        + '<div class="d-sec"><h5>功能定义</h5><p>' + (esc(n.def) || "—") + '</p></div>'
-        + (n.req ? '<div class="d-sec"><h5>功能性能要求</h5><p>' + esc(n.req) + '</p></div>' : '')
-        + (n.con ? '<div class="d-sec"><h5>实现约束</h5><p>' + esc(n.con) + '</p></div>' : '')
+        + (n.parent ? sectionRO("所属一级功能", '<p>' + esc(n.parent.code + " " + n.parent.name) + '</p>') : '')
+        + sectionEdit("def", "功能定义", n.def)
+        + (F.req ? sectionEdit("req", "功能性能要求", n.req) : '')
+        + (F.con ? sectionEdit("con", "实现约束", n.con) : '')
         + behBlock("承载行为", n.beh, "暂无承载行为")
         + behBlock("依赖行为", n.dep, "无依赖行为")
-        + (F.ifOut ? '<div class="d-sec"><h5>发出接口（' + n.ifOut.length + '）</h5>' + ul(n.ifOut, "无") + '</div>' : '')
-        + (F.ifIn ? '<div class="d-sec"><h5>接收接口（' + n.ifIn.length + '）</h5>' + ul(n.ifIn, "无") + '</div>' : '')
-        + (n.children.length ? '<div class="d-sec"><h5>下级功能（' + n.children.length + '）</h5>' + ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无") + '</div>' : '');
+        + (F.ifOut ? sectionRO("发出接口（" + n.ifOut.length + "）", ul(n.ifOut, "无")) : '')
+        + (F.ifIn ? sectionRO("接收接口（" + n.ifIn.length + "）", ul(n.ifIn, "无")) : '')
+        + (n.children.length ? sectionRO("下级功能（" + n.children.length + "）", ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无")) : '');
+
+      d.querySelectorAll(".mini-edit").forEach(function(btn){
+        btn.onclick = function(){
+          var sec = btn.closest(".d-sec");
+          sec.querySelector(".ed-view").style.display = "none";
+          sec.querySelector(".ed-form").style.display = "block";
+          btn.style.display = "none";
+        };
+      });
+      d.querySelectorAll(".ed-cancel").forEach(function(btn){
+        btn.onclick = function(){
+          var sec = btn.closest(".d-sec");
+          sec.querySelector(".ed-view").style.display = "";
+          sec.querySelector(".ed-form").style.display = "none";
+          sec.querySelector(".mini-edit").style.display = "";
+        };
+      });
+      d.querySelectorAll(".ed-save").forEach(function(btn){
+        btn.onclick = function(){
+          var key = btn.getAttribute("data-edit");
+          var sec = btn.closest(".d-sec");
+          saveField(id, key, sec.querySelector("textarea").value);
+        };
+      });
     }
 
     function showGapList(){
