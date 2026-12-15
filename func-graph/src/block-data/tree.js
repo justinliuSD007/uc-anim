@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.4";
+  var VER = "0.9.6";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {} };
@@ -473,7 +473,7 @@
     }
 
     function behBlock(title, pack, empty){
-      if (!pack.list.length) return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（0）</span><span class="tag ro">只读</span></h5><div class="d-empty">' + empty + '</div></div>';
+      if (!pack.list.length) return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（0）</span></h5><div class="d-empty">' + empty + '</div></div>';
       var byUc = {}, order = [];
       pack.list.forEach(function(x){
         if (!x.ucs.length){ (byUc["_none"] = byUc["_none"] || []).push(x.b); order.indexOf("_none") < 0 && order.push("_none"); }
@@ -482,7 +482,7 @@
           (byUc[u.id] = byUc[u.id] || []).push(x.b);
         });
       });
-      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span><span class="tag ro">只读</span></h5>';
+      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span></h5>';
       order.forEach(function(k){
         var u = k === "_none" ? null : REF.uc[k];
         html += '<div class="beh-group"><div class="bg-h">'
@@ -493,11 +493,11 @@
     }
 
     function sectionRO(title, body){
-      return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '</span><span class="tag ro">只读</span></h5>' + body + '</div>';
+      return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '</span></h5>' + body + '</div>';
     }
     function sectionEdit(key, title, value){
       return '<div class="d-sec ed" data-edit="' + key + '">'
-        + '<h5><span class="sec-t">' + title + '</span><span class="tag ed">可编辑</span>'
+        + '<h5><span class="sec-t">' + title + '</span>'
         + '<button class="mini-edit" data-edit="' + key + '">编辑</button></h5>'
         + '<div class="ed-view"><p>' + (esc(value) || "—") + '</p></div>'
         + '<div class="ed-form"><textarea rows="3">' + esc(value || "") + '</textarea>'
@@ -587,6 +587,14 @@
 
     var onlyGap = false;
     render("", false);
+    // UC 标签/标题点击：走记录视图
+    if (window.__ucClickHandler) document.removeEventListener("click", window.__ucClickHandler, true);
+    window.__ucClickHandler = function(e){
+      var t = e.target;
+      var hit = t && t.closest ? t.closest("[data-uc]") : null;
+      if (hit){ e.stopPropagation(); e.preventDefault(); jumpToUC(hit.getAttribute("data-uc")); }
+    };
+    document.addEventListener("click", window.__ucClickHandler, true);
     document.getElementById("treeSearch").oninput = function(e){ render(e.target.value, onlyGap); };
     document.getElementById("expandAll").onclick = function(){
       body.querySelectorAll(".tchildren").forEach(function(k){ k.style.display = ""; });
