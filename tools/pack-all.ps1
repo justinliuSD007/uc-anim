@@ -111,6 +111,13 @@ foreach ($pl in $PLUGINS) {
     New-Item -ItemType Directory -Force -Path "$($pl.dist)\vendor" | Out-Null
     Copy-Item "$vendorSrc\*" "$($pl.dist)\vendor\" -Recurse -Force
     Write-Output ("  vendor 文件 " + (Get-ChildItem "$($pl.dist)\vendor" -Recurse -File).Count + " 个")
+    if ($pl.key -eq "data") {
+      $treeSrc = Join-Path $root "web\tree.js"
+      if (Test-Path $treeSrc) {
+        Copy-Item $treeSrc "$($pl.dist)\" -Force
+        Write-Output "  已附带 tree.js"
+      } else { Write-Output "  警告：web\tree.js 不存在" }
+    }
   } else {
     Write-Output "  警告：web\vendor 不存在"
   }
