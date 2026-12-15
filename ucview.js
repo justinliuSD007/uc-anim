@@ -101,9 +101,7 @@
 
     var head = document.createElement("div");
     head.className = "tree-head";
-    head.innerHTML = '<div class="tree-title">场景用例 · UC 图</div>'
-      + '<div class="uc-sum">共 ' + ucs.length + ' 个 UC ｜ ' + domains.length + ' 个产品特性域</div>'
-      + '<input id="ucSearch" class="tree-search" placeholder="搜索 UC 编号或名称…" />'
+    head.innerHTML = '<input id="ucSearch" class="tree-search" placeholder="搜索 UC 编号或名称…" />'
       + '<div class="uc-domains" id="ucDomains"></div>';
     side.appendChild(head);
     var body = document.createElement("div");
@@ -284,6 +282,6 @@
     renderDomains();
     renderList("");
     renderMain();
-    if (typeof strip === "function") strip("v" + VER + " · A04 场景用例 ｜ UC " + ucs.length + " ｜ 产品特性域 " + domains.length + " ｜ 用例图（数据取自表）");
+    if (typeof strip === "function") strip("v" + VER);
   };
 })();
