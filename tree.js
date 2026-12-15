@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.11";
+  var VER = "0.9.13";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, t4: null, srcField: null };
@@ -255,8 +255,7 @@
     var head = document.createElement("div");
     head.className = "tree-head";
     head.innerHTML =
-      '<div class="tree-title">' + esc(tableTitle) + ' · 功能树</div>'
-      + '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
+      '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
       + '<div class="tree-tools">'
       + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
       + '<button id="onlyGap">只看缺口 ' + gapCount + '</button>'
@@ -635,9 +634,7 @@
     document.getElementById("gapList").onclick = showGapList;
 
     if (typeof strip === "function"){
-      strip("v" + VER + " · " + tableTitle + " ｜ 一级 " + roots.length + " ｜ 二级 " + (list.length - roots.length)
-        + " ｜ 未归组 " + orphans.length + " ｜ 已隐去删去 " + removed.length + " ｜ 缺口 " + gapCount + " ｜ 行为 " + Object.keys(REF.beh).length
-        + " ｜ UC " + Object.keys(REF.uc).length);
+      strip("v" + VER);
     }
   };
 
