@@ -81,6 +81,32 @@
   .orphan-title{font-size:12px;color:#9B2C2C;background:#FDECEA;border-radius:6px;padding:5px 8px;margin:6px 0 4px}
   .d-gap{background:#FDECEA;border:1px solid #F3C6C0;border-radius:8px;padding:8px 12px;margin:10px 0;font-size:12.5px;color:#9B2C2C}
   .d-gap ul{margin:4px 0 0 16px;padding:0;line-height:1.8}
+
+  /* 功能树卡片化 */
+  .tcard{border:1px solid #E3E6EB;border-left:3px solid #E3E6EB;border-radius:8px;background:#fff;padding:6px 10px;margin:5px 0;cursor:pointer;transition:.12s}
+  .tcard:hover{border-color:#C4CCE0;box-shadow:0 1px 6px rgba(66,70,154,.08)}
+  .tcard.on{border-color:#42469A;box-shadow:0 2px 10px rgba(66,70,154,.12)}
+  .tcard.gap{border-left-color:#C0392B}
+  .tcard.drop{border-color:#42469A;background:#F1F3FC}
+  .tcard[draggable="true"]{cursor:grab}
+  .tline{display:flex;align-items:center;gap:8px}
+  .tcode{font-family:Consolas,Menlo,monospace;font-size:11.5px;color:#42469A;flex:0 0 auto}
+  .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:#1f2328}
+  .tbadges{display:flex;gap:4px;flex:0 0 auto}
+  .tmeta{margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .tchildren{margin-left:18px;padding-left:12px;border-left:2px solid #E3E6EB}
+  .uc{background:#EEF2FB;color:#3A4A72;border-radius:8px;padding:1px 6px;font-size:10.5px;white-space:nowrap}
+  .ucs{display:flex;gap:3px;align-items:center;flex-wrap:wrap}
+  .dom{color:#8A919C;font-size:10.5px}
+  .more{font-size:10.5px;color:#8A919C}
+  .d-edit{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .d-edit select{height:28px;border:1px solid #D6D9E0;border-radius:6px;font-size:12.5px;padding:0 6px;max-width:300px}
+  .d-edit button{height:28px;border:1px solid #42469A;background:#42469A;color:#fff;border-radius:6px;font-size:12px;padding:0 10px;cursor:pointer}
+  .d-hint{font-size:11px;color:#8A919C;margin-top:5px}
+  .beh-group{border-left:2px solid #E3E6EB;padding-left:8px;margin:7px 0}
+  .bg-h{font-size:12px;color:#3A4A72;font-weight:600;margin-bottom:2px}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1F2328;color:#fff;padding:8px 16px;border-radius:8px;font-size:12.5px;display:none;z-index:99;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+  #toast.bad{background:#9B2C2C}
 </style>
 </head>
 <body>
@@ -129,7 +155,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.7.4";
+const VER = "0.8.0";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
