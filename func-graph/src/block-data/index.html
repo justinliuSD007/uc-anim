@@ -164,6 +164,28 @@
   .uc-detail{border:1px solid #E3E6EB;border-radius:10px;padding:10px 14px;margin-top:14px;background:#FAFBFC}
   .ud-h{font-size:14px;font-weight:700;margin-bottom:6px}
   .ud-row{font-size:12.5px;line-height:1.9;color:#2d3748}
+
+  /* 详情：只读 / 可编辑 视觉规范 */
+  .d-sec h5{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .sec-t{font-size:12px;color:#5b6472;font-weight:700}
+  .tag{font-size:10px;padding:1px 7px;border-radius:8px;font-weight:600;line-height:1.5}
+  .tag.ro{background:#EEF1F7;color:#6b7280;font-weight:400}
+  .tag.ed{background:#E7ECFB;color:#3A4A9A}
+  .d-sec.ro{background:#F7F8FA;border:1px dashed #DDE2EA;border-radius:8px;padding:8px 10px}
+  .d-sec.ro p{background:transparent;border:0;padding:0}
+  .d-sec.ro .d-list{margin-top:2px}
+  .d-sec.ed{background:#fff;border:1px solid #C9D2E6;border-radius:8px;padding:8px 10px}
+  .d-sec.ed p{background:#FAFBFC;border:1px solid #E3E6EB;border-radius:6px;padding:6px 8px}
+  .mini-edit{margin-left:auto;font-size:11px;border:1px solid #C9D2E6;background:#fff;color:#3A4A9A;border-radius:6px;padding:2px 9px;cursor:pointer}
+  .mini-edit:hover{background:#F1F3FC}
+  .ed-form{display:none;margin-top:4px}
+  .ed-form textarea{width:100%;box-sizing:border-box;border:1px solid #C9D2E6;border-radius:6px;padding:6px 8px;font-size:12.5px;line-height:1.6;font-family:inherit;resize:vertical;outline:none}
+  .ed-form textarea:focus{border-color:#42469A}
+  .ed-acts{margin-top:6px;display:flex;gap:6px}
+  .ed-save{border:1px solid #42469A;background:#42469A;color:#fff;border-radius:6px;font-size:11.5px;padding:3px 10px;cursor:pointer}
+  .ed-cancel{border:1px solid #D6D9E0;background:#fff;color:#4b5563;border-radius:6px;font-size:11.5px;padding:3px 10px;cursor:pointer}
+  .uc-open{margin-top:8px;border:1px solid #42469A;background:#fff;color:#42469A;border-radius:6px;font-size:12px;padding:4px 10px;cursor:pointer}
+  .uc-open:hover{background:#F1F3FC}
 </style>
 </head>
 <body>
@@ -213,7 +235,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.3";
+const VER = "0.9.4";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
