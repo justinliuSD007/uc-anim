@@ -122,9 +122,9 @@
   window.renderFunctionTree = function(){
     build();
     tableId = (typeof api !== "undefined" && api.table && api.table.id) || "";
-    tableTitle = tableId === "tblNaKV2cfJJb1Th" ? "A10 功能清单（2.0 草稿）"
-               : tableId === "tblUaxymLRvJMt7F" ? "A09 功能清单"
-               : (typeof api !== "undefined" && api.tableName) || "功能清单";
+    tableTitle = (typeof TBL_NAMES !== "undefined" && TBL_NAMES[tableId])
+               || (typeof api !== "undefined" && api.tableName)
+               || "功能清单";
 
     var side = document.getElementById("side");
     var stage = document.getElementById("stage");
