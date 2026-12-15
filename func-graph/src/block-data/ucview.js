@@ -266,8 +266,19 @@
         + '<div class="ud-row"><b>相关方</b>：' + (u.related.length ? esc(u.related.join("、")) : "无") + '</div>'
         + (u.ext.length ? '<div class="ud-row"><b>转出</b>：' + esc(u.ext.join("、")) + '</div>' : '')
         + (u.brief ? '<div class="ud-row"><b>正常结果</b>：' + esc(u.brief) + '</div>' : '')
+        + '<button class="uc-open" data-id="' + u.id + '">打开记录视图</button>'
         + '</div>';
       rel.innerHTML = html + rel.innerHTML;
+      var btn = rel.querySelector(".uc-open");
+      if (btn) btn.onclick = function(){
+        try {
+          var sdk = api.sdk || window.BlockBitable;
+          var ui = sdk && sdk.bitable && sdk.bitable.ui;
+          if (ui && ui.showRecordDetailDialog){
+            Promise.resolve(ui.showRecordDetailDialog({ tableId: "tbl2gY1r6Cr736X2", recordId: btn.getAttribute("data-id") })).catch(function(){});
+          }
+        } catch (e){}
+      };
     }
 
     renderDomains();
