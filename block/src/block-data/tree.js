@@ -1,9 +1,9 @@
-/* ---------- 功能树视图（A09 / A10）：完全由表字段驱动 ---------- */
+/* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var F = {};          // 字段对象缓存
-  var nodes = {}, list = [], roots = [], orphans = [];
+  var VER = "0.8.0";
+  var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
-  var gapPage = false;
+  var REF = { beh: {}, uc: {}, domain: {} };
 
   function findField(name){
     var fs = (typeof api !== "undefined" ? api.fields : []) || [];
@@ -41,20 +41,64 @@
     if (v && typeof v === "object") return v.text || v.name || "";
     return v == null ? "" : String(v);
   }
-
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
+  function byCode(a, b){ return a.code < b.code ? -1 : 1; }
 
-  /* 字段存在性：树只显示表里有的东西 */
-  function fieldReport(){
-    var need = [
-      ["功能编号","编号"], ["功能名称","名称"], ["层级","层级"],
-      ["所属一级功能","上级"], ["功能定义","定义"],
-      ["承载行为","承载行为"], ["依赖行为","依赖行为"],
-      ["发出接口信息","发出接口"], ["接收接口信息","接收接口"],
-      ["是否调整","调整标记"], ["产品特性域","产品特性域"],
-      ["功能性能要求","性能要求"], ["实现约束","实现约束"]
-    ];
-    return need.map(function(p){ return { f: findField(p[0]), label: p[1] }; });
+  var TBL_A05 = "tblJdMftfNNUgyv4", TBL_A04 = "tbl2gY1r6Cr736X2";
+
+  /* 拉取行为表与场景用例表，建立引用索引 */
+  function loadRefs(){
+    return Promise.all([
+      api.base.getTable(TBL_A05).catch(function(){ return null; }),
+      api.base.getTable(TBL_A04).catch(function(){ return null; })
+    ]).then(function(ts){
+      var t5 = ts[0], t4 = ts[1];
+      if (t4){
+        return loadAllRecords(t4).then(function(recs4){
+          var f4 = { code: null, name: null, domain: null };
+          return t4.getFieldMetaList().then(function(fs4){
+            fs4.forEach(function(f){
+              if (f.name === "场景用例编号") f4.code = f;
+              if (f.name === "场景用例名称") f4.name = f;
+              if (f.name.indexOf("产品特性域") >= 0) f4.domain = f;
+            });
+            recs4.forEach(function(r){
+              var id = r.recordId;
+              REF.uc[id] = {
+                id: id,
+                code: plain(r, f4.code).trim(),
+                name: plain(r, f4.name).trim(),
+                domain: linkText(r, f4.domain).join("、")
+              };
+            });
+            return t5;
+          });
+        });
+      }
+      return t5;
+    }).then(function(t5){
+      if (!t5) return;
+      return t5.getFieldMetaList().then(function(fs5){
+        var f5 = { code: null, name: null, uc: null, subj: null };
+        fs5.forEach(function(f){
+          if (f.name === "行为编号") f5.code = f;
+          if (f.name === "行为名称") f5.name = f;
+          if (f.name === "所属场景用例") f5.uc = f;
+          if (f.name === "执行主体") f5.subj = f;
+        });
+        return loadAllRecords(t5).then(function(recs5){
+          recs5.forEach(function(r){
+            REF.beh[r.recordId] = {
+              id: r.recordId,
+              code: plain(r, f5.code).trim(),
+              name: plain(r, f5.name).trim(),
+              ucIds: linkIds(r, f5.uc),
+              subj: linkText(r, f5.subj).join("、")
+            };
+          });
+        });
+      });
+    });
   }
 
   function build(){
@@ -76,32 +120,45 @@
         level: plain(r, F.level).trim(),
         def: plain(r, F.def).trim(),
         parentIds: linkIds(r, F.parent),
-        behIds: linkIds(r, F.beh), behText: linkText(r, F.beh),
-        depIds: linkIds(r, F.dep), depText: linkText(r, F.dep),
+        behIds: linkIds(r, F.beh), depIds: linkIds(r, F.dep),
         ifOut: linkText(r, F.ifOut), ifIn: linkText(r, F.ifIn),
         adjust: plain(r, F.adjust).trim(),
-        domain: plain(r, F.domain).trim(),
+        domainField: plain(r, F.domain).trim(),
         req: plain(r, F.req).trim(), con: plain(r, F.con).trim(),
         children: []
       };
       nodes[r.recordId] = n; list.push(n);
     });
 
-    // 父级只认「所属一级功能」链接，不按编号猜
     list.forEach(function(n){
       var pid = n.parentIds.length ? n.parentIds[0] : null;
       if (pid && nodes[pid]) { nodes[pid].children.push(n); n.parent = nodes[pid]; }
     });
     list.forEach(function(n){
-      if (!n.parent) {
-        if (n.level === "二级功能") orphans.push(n); else roots.push(n);
-      }
+      if (!n.parent) { if (n.level === "二级功能") orphans.push(n); else roots.push(n); }
     });
     roots.sort(byCode); orphans.sort(byCode);
     list.forEach(function(n){ n.children.sort(byCode); });
 
-    // 缺口判定
+    // 关联行为、UC、功能域
     list.forEach(function(n){
+      function unpack(ids){
+        var behs = [], ucIds = {}, domains = {};
+        ids.forEach(function(bid){
+          var b = REF.beh[bid];
+          if (!b) return;
+          var ucs = b.ucIds.map(function(uid){ return REF.uc[uid]; }).filter(Boolean);
+          ucs.forEach(function(u){
+            ucIds[u.id] = u; if (u.domain) domains[u.domain] = 1;
+          });
+          behs.push({ b: b, ucs: ucs });
+        });
+        return { list: behs, ucs: Object.keys(ucIds).map(function(k){ return ucIds[k]; }), domains: Object.keys(domains) };
+      }
+      n.beh = unpack(n.behIds);
+      n.dep = unpack(n.depIds);
+      var dom = n.domainField ? [n.domainField] : [];
+      n.domains = dom.concat(n.beh.domains.filter(function(d){ return dom.indexOf(d) < 0; }));
       var g = [];
       if (n.level === "二级功能" && !n.parent) g.push("未填所属一级功能");
       if (n.level === "二级功能" && n.behIds.length === 0) g.push("无承载行为");
@@ -113,7 +170,13 @@
       n.gaps = g;
     });
   }
-  function byCode(a, b){ return a.code < b.code ? -1 : 1; }
+
+  function fieldReport(){
+    var need = [["功能编号","编号"],["功能名称","名称"],["层级","层级"],["所属一级功能","上级"],["功能定义","定义"],
+      ["承载行为","承载行为"],["依赖行为","依赖行为"],["发出接口信息","发出接口"],["接收接口信息","接收接口"],
+      ["是否调整","调整标记"],["产品特性域","产品特性域"],["功能性能要求","性能要求"],["实现约束","实现约束"]];
+    return need.map(function(x){ return { f: findField(x[0]), label: x[1] }; });
+  }
 
   window.canRenderTree = function(){
     return !!(findField("功能编号") && findField("功能名称") && findField("层级"));
@@ -123,14 +186,13 @@
     build();
     tableId = (typeof api !== "undefined" && api.table && api.table.id) || "";
     tableTitle = (typeof TBL_NAMES !== "undefined" && TBL_NAMES[tableId])
-               || (typeof api !== "undefined" && api.tableName)
-               || "功能清单";
+               || (typeof api !== "undefined" && api.tableName) || "功能清单";
 
     var side = document.getElementById("side");
     var stage = document.getElementById("stage");
     document.getElementById("graph").style.display = "none";
     document.getElementById("hint").style.display = "none";
-    side.style.width = "48%"; side.style.flex = "0 0 48%";
+    side.style.width = "50%"; side.style.flex = "0 0 50%";
     side.innerHTML = "";
     stage.innerHTML = '<div class="detail" id="detail"><div class="detail-empty">点击左侧功能查看明细</div></div>';
 
@@ -138,7 +200,6 @@
     var noBeh = list.filter(function(n){ return n.level === "二级功能" && n.behIds.length === 0; }).length;
     var noChild = list.filter(function(n){ return n.level === "一级功能" && n.children.length === 0; }).length;
     var present = fieldReport().filter(function(x){ return x.f; }).length;
-    var all = fieldReport().length;
 
     var head = document.createElement("div");
     head.className = "tree-head";
@@ -146,7 +207,7 @@
       '<div class="tree-title">' + esc(tableTitle) + ' · 功能树</div>'
       + '<div class="tree-sub">一级 ' + roots.length + ' ｜ 二级 ' + (list.length - roots.length)
       + ' ｜ 未归组 ' + orphans.length + ' ｜ 无承载行为 ' + noBeh + ' ｜ 无二级 ' + noChild
-      + ' ｜ 表字段 ' + present + '/' + all + '</div>'
+      + ' ｜ 表字段 ' + present + '/' + fieldReport().length + '</div>'
       + '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
       + '<div class="tree-tools">'
       + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
@@ -158,19 +219,28 @@
     body.className = "tree-body";
     side.appendChild(body);
 
+    function ucChips(ucs){
+      if (!ucs.length) return "";
+      var shown = ucs.slice(0, 3).map(function(u){ return '<span class="uc">' + esc(u.code) + '</span>'; }).join("");
+      return '<span class="ucs">' + shown + (ucs.length > 3 ? '<span class="more">+' + (ucs.length - 3) + '</span>' : "") + '</span>';
+    }
+
     function nodeHtml(n, depth){
       var badges = [];
-      if (n.level === "二级功能" || n.behIds.length) badges.push('<span class="bd' + (n.behIds.length ? "" : " bad") + '">行为 ' + n.behIds.length + '</span>');
-      if (F.ifOut || F.ifIn) badges.push('<span class="bd">接口 ' + (n.ifOut.length + n.ifIn.length) + '</span>');
+      badges.push('<span class="bd' + (n.behIds.length ? "" : " bad") + '">行为 ' + n.behIds.length + '</span>');
+      if (n.depIds.length) badges.push('<span class="bd">依赖 ' + n.depIds.length + '</span>');
+      if (n.beh.ucs.length) badges.push('<span class="bd">UC ' + n.beh.ucs.length + '</span>');
       if (n.adjust) badges.push('<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>');
-      if (n.children.length) badges.push('<span class="bd">子 ' + n.children.length + '</span>');
       if (n.gaps.length) badges.push('<span class="bd bad">' + n.gaps.length + ' 处缺</span>');
+      var dom = n.domains.length ? '<span class="dom">' + n.domains.map(esc).join("、") + '</span>' : "";
+      var draggable = n.level === "二级功能" ? ' draggable="true"' : "";
+      var droppable = n.level === "一级功能" ? ' data-drop="1"' : "";
       return '<div class="tnode" data-id="' + n.id + '">'
-        + '<div class="trow' + (n.gaps.length ? " gap" : "") + '">'
-        + (n.children.length ? '<span class="tcar" data-car="' + n.id + '">▾</span>' : '<span class="tcar none"></span>')
-        + '<span class="tcode">' + esc(n.code) + '</span>'
-        + '<span class="tname">' + esc(n.name) + '</span>'
+        + '<div class="tcard' + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + draggable + droppable + '>'
+        + '<div class="tline"><span class="tcode">' + esc(n.code) + '</span><span class="tname">' + esc(n.name) + '</span>'
         + '<span class="tbadges">' + badges.join("") + '</span></div>'
+        + (dom || n.beh.ucs.length ? '<div class="tmeta">' + dom + ucChips(n.beh.ucs) + '</div>' : '')
+        + '</div>'
         + (n.children.length ? '<div class="tchildren" data-kids="' + n.id + '">'
             + n.children.map(function(c){ return nodeHtml(c, depth + 1); }).join("") + '</div>' : '')
         + '</div>';
@@ -186,78 +256,144 @@
       function filterTree(n){
         var hit = match(n);
         var kids = (n.children || []).map(filterTree).filter(Boolean);
-        if (hit || kids.length){
-          var c = Object.create(n); c.children = kids; return c;
-        }
+        if (hit || kids.length){ var c = Object.create(n); c.children = kids; return c; }
         return null;
       }
       var groups = [];
       var rs = roots.map(filterTree).filter(Boolean);
       if (rs.length) groups.push(rs.map(function(n){ return nodeHtml(n, 0); }).join(""));
       var os = orphans.map(filterTree).filter(Boolean);
-      if (os.length){
-        groups.push('<div class="orphan-title">未归组（未填所属一级功能 ' + orphans.length + ' 条）</div>'
-          + os.map(function(n){ return nodeHtml(n, 0); }).join(""));
-      }
+      if (os.length) groups.push('<div class="orphan-title">未归组（未填所属一级功能 ' + orphans.length + ' 条）</div>'
+        + os.map(function(n){ return nodeHtml(n, 0); }).join(""));
       body.innerHTML = groups.join("") || '<div class="tree-empty">没有匹配的功能</div>';
       bind();
     }
 
     function bind(){
-      body.querySelectorAll(".tcar").forEach(function(el){
+      body.querySelectorAll(".tcard").forEach(function(el){
         el.onclick = function(e){
-          e.stopPropagation();
-          var id = el.getAttribute("data-car");
-          var kids = body.querySelector('[data-kids="' + id + '"]'); if (!kids) return;
-          var hide = kids.style.display !== "none";
-          kids.style.display = hide ? "none" : "";
-          el.textContent = hide ? "▸" : "▾";
-        };
-      });
-      body.querySelectorAll(".trow").forEach(function(el){
-        el.onclick = function(){
-          var id = el.parentNode.getAttribute("data-id");
-          body.querySelectorAll(".trow.on").forEach(function(x){ x.classList.remove("on"); });
+          if (e.target.closest(".tcar")) return;
+          var id = el.getAttribute("data-id");
+          body.querySelectorAll(".tcard.on").forEach(function(x){ x.classList.remove("on"); });
           el.classList.add("on");
           showDetail(id);
         };
+        el.ondragstart = function(e){
+          if (el.getAttribute("draggable") !== "true") return;
+          e.dataTransfer.setData("text/plain", el.getAttribute("data-id"));
+          e.dataTransfer.effectAllowed = "move";
+        };
+        if (el.getAttribute("data-drop") === "1"){
+          el.ondragover = function(e){ e.preventDefault(); el.classList.add("drop"); };
+          el.ondragleave = function(){ el.classList.remove("drop"); };
+          el.ondrop = function(e){
+            e.preventDefault(); el.classList.remove("drop");
+            var childId = e.dataTransfer.getData("text/plain");
+            if (!childId || childId === el.getAttribute("data-id")) return;
+            reparent(childId, el.getAttribute("data-id"));
+          };
+        }
       });
+      body.querySelectorAll(".tcar").forEach(function(car){
+        car.onclick = function(e){
+          e.stopPropagation();
+          var id = car.getAttribute("data-car");
+          var kids = body.querySelector('[data-kids="' + id + '"]'); if (!kids) return;
+          var hide = kids.style.display !== "none";
+          kids.style.display = hide ? "none" : "";
+          car.textContent = hide ? "▸" : "▾";
+        };
+      });
+    }
+
+    function toast(msg, bad){
+      var t = document.getElementById("toast");
+      if (!t){ t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+      t.textContent = msg; t.className = bad ? "bad" : ""; t.style.display = "block";
+      clearTimeout(t._t); t._t = setTimeout(function(){ t.style.display = "none"; }, 3200);
+    }
+
+    function reparent(childId, parentId){
+      var child = nodes[childId], parent = nodes[parentId];
+      if (!child || !parent) return;
+      if (child.parentIds.length && child.parentIds[0] === parentId) return;
+      var ok = confirm("把「" + child.code + " " + child.name + "」挂到\n「" + parent.code + " " + parent.name + "」下？\n\n将写入表字段「所属一级功能」，双向引用会自动回写对端。");
+      if (!ok) return;
+      var val = [{ record_ids: [parentId], table_id: tableId }];
+      api.table.setCellValue(F.parent.id, childId, val).then(function(res){
+        if (res === false) throw new Error("返回 false");
+        toast("已挂到 " + parent.code, false);
+        child.parentIds = [parentId];
+        build(); render(document.getElementById("treeSearch").value, onlyGap);
+        showDetail(childId);
+      }).catch(function(err){
+        toast("写入失败：" + ((err && err.message) || err), true);
+      });
+    }
+
+    function ul(items, empty){
+      if (!items.length) return '<div class="d-empty">' + empty + '</div>';
+      return '<ul class="d-list">' + items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>';
+    }
+
+    function behBlock(title, pack, empty){
+      if (!pack.list.length) return '<div class="d-sec"><h5>' + title + '（0）</h5><div class="d-empty">' + empty + '</div></div>';
+      var byUc = {}, order = [];
+      pack.list.forEach(function(x){
+        if (!x.ucs.length){ (byUc["_none"] = byUc["_none"] || []).push(x.b); order.indexOf("_none") < 0 && order.push("_none"); }
+        x.ucs.forEach(function(u){
+          if (order.indexOf(u.id) < 0) order.push(u.id);
+          (byUc[u.id] = byUc[u.id] || []).push(x.b);
+        });
+      });
+      var html = '<div class="d-sec"><h5>' + title + '（' + pack.list.length + '）</h5>';
+      order.forEach(function(k){
+        var u = k === "_none" ? null : REF.uc[k];
+        html += '<div class="beh-group"><div class="bg-h">'
+          + (u ? esc(u.code + " " + u.name) + (u.domain ? ' <span class="dom">' + esc(u.domain) + '</span>' : "") : "未关联 UC")
+          + '</div><ul class="d-list">' + byUc[k].map(function(b){ return '<li>' + esc(b.code + " " + b.name) + (b.subj ? ' <span class="dom">' + esc(b.subj) + '</span>' : "") + '</li>'; }).join("") + '</ul></div>';
+      });
+      return html + '</div>';
     }
 
     function showDetail(id){
       var n = nodes[id]; if (!n) return;
       var d = document.getElementById("detail");
-      function ul(items, empty){
-        if (!items.length) return '<div class="d-empty">' + empty + '</div>';
-        return '<ul class="d-list">' + items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>';
-      }
+      var parentOpts = roots.map(function(r){
+        return '<option value="' + r.id + '"' + (n.parent && n.parent.id === r.id ? " selected" : "") + '>' + esc(r.code + " " + r.name) + '</option>';
+      }).join("");
       d.innerHTML =
         '<div class="d-code">' + esc(n.code) + '</div>'
         + '<div class="d-name">' + esc(n.name) + '</div>'
         + '<div class="d-tags"><span class="bd">' + esc(n.level || "—") + '</span>'
         + (n.adjust ? '<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>' : '')
-        + (n.domain ? '<span class="bd">' + esc(n.domain) + '</span>' : '') + '</div>'
+        + (n.domains.length ? n.domains.map(function(x){ return '<span class="bd">' + esc(x) + '</span>'; }).join("") : '')
+        + '</div>'
         + (n.gaps.length ? '<div class="d-gap"><b>数据缺口</b><ul>' + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>' : '')
+        + (n.level === "二级功能" ? '<div class="d-sec"><h5>所属一级功能</h5>'
+            + '<div class="d-edit"><select id="parentSel">' + parentOpts + '</select>'
+            + '<button id="applyParent">改挂</button></div>'
+            + '<div class="d-hint">也可以把左侧的二级功能卡片拖到某个一级功能卡片上</div></div>' : '')
         + '<div class="d-sec"><h5>功能定义</h5><p>' + (esc(n.def) || "—") + '</p></div>'
         + (n.req ? '<div class="d-sec"><h5>功能性能要求</h5><p>' + esc(n.req) + '</p></div>' : '')
         + (n.con ? '<div class="d-sec"><h5>实现约束</h5><p>' + esc(n.con) + '</p></div>' : '')
-        + '<div class="d-sec"><h5>承载行为（' + n.behText.length + '）</h5>' + ul(n.behText, "暂无承载行为") + '</div>'
-        + '<div class="d-sec"><h5>依赖行为（' + n.depText.length + '）</h5>' + ul(n.depText, "无依赖行为") + '</div>'
+        + behBlock("承载行为", n.beh, "暂无承载行为")
+        + behBlock("依赖行为", n.dep, "无依赖行为")
         + (F.ifOut ? '<div class="d-sec"><h5>发出接口（' + n.ifOut.length + '）</h5>' + ul(n.ifOut, "无") + '</div>' : '')
         + (F.ifIn ? '<div class="d-sec"><h5>接收接口（' + n.ifIn.length + '）</h5>' + ul(n.ifIn, "无") + '</div>' : '')
-        + (n.parent ? '<div class="d-sec"><h5>所属一级功能</h5><p>' + esc(n.parent.code + " " + n.parent.name) + '</p></div>' : '')
         + (n.children.length ? '<div class="d-sec"><h5>下级功能（' + n.children.length + '）</h5>' + ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无") + '</div>' : '');
+      var btn = document.getElementById("applyParent");
+      if (btn) btn.onclick = function(){ reparent(id, document.getElementById("parentSel").value); };
     }
 
     function showGapList(){
       var d = document.getElementById("detail");
-      var flat = [];
-      list.forEach(function(n){ if (n.gaps.length) flat.push({ n: n, gaps: n.gaps }); });
+      var flat = list.filter(function(n){ return n.gaps.length; });
       d.innerHTML = '<div class="d-name">数据缺口清单</div>'
         + '<div class="d-tags"><span class="bd bad">共 ' + flat.length + ' 条功能有缺口</span></div>'
-        + flat.map(function(x){
-            return '<div class="d-sec"><h5>' + esc(x.n.code + " " + x.n.name) + '</h5><ul class="d-list">'
-              + x.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>';
+        + flat.map(function(n){
+            return '<div class="d-sec"><h5>' + esc(n.code + " " + n.name) + '</h5><ul class="d-list">'
+              + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>';
           }).join("")
         + '<div class="d-sec"><h5>本表字段情况</h5><ul class="d-list">'
         + fieldReport().map(function(x){ return '<li>' + (x.f ? "有 " : "缺 ") + esc(x.label) + '</li>'; }).join("")
@@ -283,7 +419,20 @@
 
     if (typeof strip === "function"){
       strip("v" + VER + " · " + tableTitle + " ｜ 一级 " + roots.length + " ｜ 二级 " + (list.length - roots.length)
-        + " ｜ 未归组 " + orphans.length + " ｜ 缺口 " + gapCount + " ｜ 表字段 " + present + "/" + all);
+        + " ｜ 未归组 " + orphans.length + " ｜ 缺口 " + gapCount + " ｜ 行为 " + Object.keys(REF.beh).length
+        + " ｜ UC " + Object.keys(REF.uc).length);
     }
+  };
+
+  /* 启动时先拉引用数据，再渲染树 */
+  var _render = window.renderFunctionTree;
+  window.renderFunctionTree = function(){
+    if (typeof strip === "function") strip("v" + VER + " · 读取行为与场景用例…");
+    loadRefs().then(function(){
+      _render();
+    }).catch(function(e){
+      if (typeof strip === "function") strip("v" + VER + " · 引用数据读取失败：" + ((e && e.message) || e), true);
+      _render();
+    });
   };
 })();
