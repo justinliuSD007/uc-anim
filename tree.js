@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.8.0";
+  var VER = "0.8.1";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {} };
@@ -313,21 +313,46 @@
       clearTimeout(t._t); t._t = setTimeout(function(){ t.style.display = "none"; }, 3200);
     }
 
+    function readParent(childId){
+      return api.table.getCellValue(F.parent.id, childId).then(function(v){
+        var out = [];
+        (Array.isArray(v) ? v : [v]).forEach(function(x){
+          if (x && Array.isArray(x.recordIds)) out.push.apply(out, x.recordIds);
+          else if (x && Array.isArray(x.record_ids)) out.push.apply(out, x.record_ids);
+          else if (x && x.recordId) out.push(x.recordId);
+        });
+        return out;
+      });
+    }
+
     function reparent(childId, parentId){
       var child = nodes[childId], parent = nodes[parentId];
       if (!child || !parent) return;
       if (child.parentIds.length && child.parentIds[0] === parentId) return;
       var ok = confirm("把「" + child.code + " " + child.name + "」挂到\n「" + parent.code + " " + parent.name + "」下？\n\n将写入表字段「所属一级功能」，双向引用会自动回写对端。");
       if (!ok) return;
-      var val = [{ record_ids: [parentId], table_id: tableId }];
-      api.table.setCellValue(F.parent.id, childId, val).then(function(res){
-        if (res === false) throw new Error("返回 false");
+      var fieldId = F.parent.id;
+      var attempts = [
+        [{ recordIds: [parentId], tableId: tableId, text: parent.code + " " + parent.name, type: "text" }],
+        [parentId]
+      ];
+      function tryWrite(i){
+        if (i >= attempts.length) return Promise.reject(new Error("两种写入格式都未被采纳"));
+        return api.table.setCellValue(fieldId, childId, attempts[i]).then(function(){
+          return readParent(childId);
+        }).then(function(ids){
+          if (ids.indexOf(parentId) >= 0) return true;
+          return tryWrite(i + 1);
+        });
+      }
+      tryWrite(0).then(function(){
         toast("已挂到 " + parent.code, false);
         child.parentIds = [parentId];
-        build(); render(document.getElementById("treeSearch").value, onlyGap);
-        showDetail(childId);
+        return loadAllRecords(api.table).then(function(recs){
+          api.records = recs; build(); render(document.getElementById("treeSearch").value, onlyGap); showDetail(childId);
+        });
       }).catch(function(err){
-        toast("写入失败：" + ((err && err.message) || err), true);
+        toast("写入失败：" + ((err && err.message) || err) + "（若卡片显示异常，刷新即可）", true);
       });
     }
 
