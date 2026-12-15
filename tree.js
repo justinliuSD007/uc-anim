@@ -1,9 +1,9 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.6";
+  var VER = "0.9.8";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
-  var REF = { beh: {}, uc: {}, domain: {} };
+  var REF = { beh: {}, uc: {}, domain: {}, t4: null, srcField: null };
   var collapsed = {};   // 折叠状态，按节点 id 记
   var removed = [];     // 标记「删去」而不显示的记录
 
@@ -55,6 +55,7 @@
       api.base.getTable(TBL_A04).catch(function(){ return null; })
     ]).then(function(ts){
       var t5 = ts[0], t4 = ts[1];
+      REF.t4 = t4;
       if (t4){
         return loadAllRecords(t4).then(function(recs4){
           var f4 = { code: null, name: null, domain: null, src: null };
@@ -63,7 +64,7 @@
               if (f.name === "场景用例编号") f4.code = f;
               if (f.name === "场景用例名称") f4.name = f;
               if (f.name.indexOf("产品特性域") >= 0) f4.domain = f;
-              if (f.name === "时序图源码") f4.src = f;
+              if (f.name === "时序图源码") { f4.src = f; REF.srcField = f; }
             });
             recs4.forEach(function(r){
               var id = r.recordId;
@@ -414,23 +415,33 @@
 
     function openUC(ucId){
       var u = REF.uc[ucId];
-      if (!u) return;
+      if (!u){ if (typeof toast === "function") toast("未找到该 UC 的数据", true); return; }
       var ov = document.getElementById("ucOverlay");
       if (!ov){
         ov = document.createElement("div"); ov.id = "ucOverlay";
         document.body.appendChild(ov);
-        document.addEventListener("click", function(e){
-          var hit = e.target.closest && e.target.closest("[data-uc]");
-          if (hit){ e.stopPropagation(); jumpToUC(hit.getAttribute("data-uc")); }
-        }, true);
+        ov.addEventListener("click", function(e){ if (e.target === ov) ov.style.display = "none"; });
+        document.addEventListener("keydown", function(e){ if (e.key === "Escape" && ov.style.display === "block") ov.style.display = "none"; });
       }
       ov.innerHTML = '<div class="uc-modal">'
         + '<div class="uc-head"><div class="uc-title"><span class="uc-code">' + esc(u.code) + '</span> ' + esc(u.name)
         + (u.domain ? ' <span class="dom">' + esc(u.domain) + '</span>' : "") + '</div>'
-        + '<div class="uc-actions"><button id="ucJump">在 A04 表中打开</button><button id="ucClose">关闭</button></div></div>'
+        + '<div class="uc-actions">'
+        + '<button id="ucRec" class="uc-btn">打开记录</button>'
+        + '<button id="ucJump" class="uc-btn">在 A04 表中打开</button>'
+        + '<button id="ucClose" class="uc-btn ghost">关闭</button></div></div>'
         + '<div class="uc-body" id="ucBody"></div></div>';
       ov.style.display = "block";
       document.getElementById("ucClose").onclick = function(){ ov.style.display = "none"; };
+      document.getElementById("ucRec").onclick = function(){
+        try {
+          var sdk = api.sdk || window.BlockBitable;
+          var ui = sdk && sdk.bitable && sdk.bitable.ui;
+          if (ui && ui.showRecordDetailDialog){
+            Promise.resolve(ui.showRecordDetailDialog({ tableId: "tbl2gY1r6Cr736X2", recordId: u.id })).catch(function(){});
+          } else if (typeof toast === "function") toast("宿主未提供记录详情能力", true);
+        } catch (e){ if (typeof toast === "function") toast("打开失败：" + e.message, true); }
+      };
       document.getElementById("ucJump").onclick = function(){
         try {
           var sdk = api.sdk || window.BlockBitable;
@@ -442,8 +453,23 @@
         } catch (e){ if (typeof toast === "function") toast("跳转失败：" + e.message, true); }
       };
       var body = document.getElementById("ucBody");
-      if (window.SeqView && u.src) window.SeqView.render(body, u.src);
-      else body.innerHTML = '<div class="seq-empty">该 UC 尚未填写时序图源码</div>';
+      body.innerHTML = '<div class="seq-loading">正在读取该 UC 的最新时序图…</div>';
+      function draw(src){
+        if (window.SeqView && src) window.SeqView.render(body, src);
+        else body.innerHTML = '<div class="seq-empty">该 UC 尚未填写时序图源码</div>';
+      }
+      var fresh = null;
+      try {
+        if (REF.t4 && REF.t4.getRecordById && REF.srcField){
+          fresh = Promise.resolve(REF.t4.getRecordById(u.id)).then(function(rec){
+            var v = rec && rec.fields ? rec.fields[REF.srcField.id] : "";
+            var src = typeof v === "string" ? v : (Array.isArray(v) ? v.map(function(x){ return (x && (x.text || x.name)) || ""; }).join("") : "");
+            if (src){ u.src = src; }
+            return src || u.src;
+          });
+        }
+      } catch (e) { fresh = null; }
+      (fresh || Promise.resolve(u.src)).then(draw).catch(function(){ draw(u.src); });
     }
 
     function reparent(childId, parentId){
@@ -592,7 +618,7 @@
     window.__ucClickHandler = function(e){
       var t = e.target;
       var hit = t && t.closest ? t.closest("[data-uc]") : null;
-      if (hit){ e.stopPropagation(); e.preventDefault(); jumpToUC(hit.getAttribute("data-uc")); }
+      if (hit){ e.stopPropagation(); e.preventDefault(); openUC(hit.getAttribute("data-uc")); }
     };
     document.addEventListener("click", window.__ucClickHandler, true);
     document.getElementById("treeSearch").oninput = function(e){ render(e.target.value, onlyGap); };
