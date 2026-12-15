@@ -1,9 +1,11 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.8.3";
+  var VER = "0.8.8";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {} };
+  var collapsed = {};   // 折叠状态，按节点 id 记
+  var removed = [];     // 标记「删去」而不显示的记录
 
   function findField(name){
     var fs = (typeof api !== "undefined" ? api.fields : []) || [];
@@ -110,10 +112,12 @@
       adjust: findField("是否调整"), domain: findField("产品特性域"),
       req: findField("功能性能要求"), con: findField("实现约束")
     };
-    nodes = {}; list = []; roots = []; orphans = [];
+    nodes = {}; list = []; roots = []; orphans = []; removed = [];
     (typeof api !== "undefined" ? api.records : []).forEach(function(r){
       var code = plain(r, F.code).trim();
       if (!code) return;
+      var adj = plain(r, F.adjust).trim();
+      if (adj.indexOf("删") >= 0) { removed.push(code); return; }
       var n = {
         id: r.recordId, rec: r, code: code,
         name: plain(r, F.name).trim() || code,
@@ -207,12 +211,13 @@
       '<div class="tree-title">' + esc(tableTitle) + ' · 功能树</div>'
       + '<div class="tree-sub">一级 ' + roots.length + ' ｜ 二级 ' + (list.length - roots.length)
       + ' ｜ 未归组 ' + orphans.length + ' ｜ 无承载行为 ' + noBeh + ' ｜ 无二级 ' + noChild
-      + ' ｜ 表字段 ' + present + '/' + fieldReport().length + '</div>'
+      + ' ｜ 表字段 ' + present + '/' + fieldReport().length + (removed.length ? ' ｜ 已隐去删去 ' + removed.length : '') + '</div>'
       + '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
       + '<div class="tree-tools">'
       + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
       + '<button id="onlyGap">只看缺口 ' + gapCount + '</button>'
-      + '<button id="gapList">缺口清单</button></div>';
+      + '<button id="gapList">缺口清单</button></div>'
+      + '<div class="tlegend"><span class="lg"><i class="lg1"></i>一级功能</span><span class="lg"><i class="lg2"></i>二级功能</span><span class="lg"><i class="lgg"></i>有缺口</span></div>';
     side.appendChild(head);
 
     var body = document.createElement("div");
@@ -226,22 +231,24 @@
     }
 
     function nodeHtml(n, depth){
+      // 卡片右上只保留「X 处缺」与「新增/修改」；行为、UC 等明细在第二行与右侧面板
       var badges = [];
-      badges.push('<span class="bd' + (n.behIds.length ? "" : " bad") + '">行为 ' + n.behIds.length + '</span>');
-      if (n.depIds.length) badges.push('<span class="bd">依赖 ' + n.depIds.length + '</span>');
-      if (n.beh.ucs.length) badges.push('<span class="bd">UC ' + n.beh.ucs.length + '</span>');
       if (n.adjust) badges.push('<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>');
       if (n.gaps.length) badges.push('<span class="bd bad">' + n.gaps.length + ' 处缺</span>');
       var dom = n.domains.length ? '<span class="dom">' + n.domains.map(esc).join("、") + '</span>' : "";
       var draggable = n.level === "二级功能" ? ' draggable="true"' : "";
       var droppable = n.level === "一级功能" ? ' data-drop="1"' : "";
+      var isCol = !!collapsed[n.id];
+      var chev = n.children.length
+        ? '<span class="tchev" data-chev="' + n.id + '">' + (isCol ? "▸" : "▾") + '</span>'
+        : '<span class="tchev none"></span>';
       return '<div class="tnode" data-id="' + n.id + '">'
-        + '<div class="tcard' + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + draggable + droppable + '>'
-        + '<div class="tline"><span class="tcode">' + esc(n.code) + '</span><span class="tname">' + esc(n.name) + '</span>'
+        + '<div class="tcard ' + (n.level === "一级功能" ? "lv1" : "lv2") + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + draggable + droppable + '>' 
+        + '<div class="tline">' + chev + '<span class="tcode">' + esc(n.code) + '</span><span class="tname">' + esc(n.name) + '</span>'
         + '<span class="tbadges">' + badges.join("") + '</span></div>'
         + (dom || n.beh.ucs.length ? '<div class="tmeta">' + dom + ucChips(n.beh.ucs) + '</div>' : '')
         + '</div>'
-        + (n.children.length ? '<div class="tchildren" data-kids="' + n.id + '">'
+        + (n.children.length ? '<div class="tchildren" data-kids="' + n.id + '"' + (isCol ? ' style="display:none"' : '') + '>'
             + n.children.map(function(c){ return nodeHtml(c, depth + 1); }).join("") + '</div>' : '')
         + '</div>';
     }
@@ -293,6 +300,18 @@
             reparent(childId, el.getAttribute("data-id"));
           };
         }
+      });
+      body.querySelectorAll(".tchev").forEach(function(ch){
+        ch.onclick = function(e){
+          e.stopPropagation();
+          var id = ch.getAttribute("data-chev");
+          var kids = body.querySelector('[data-kids="' + id + '"]');
+          if (!kids) return;
+          var isHidden = kids.style.display === "none";
+          kids.style.display = isHidden ? "" : "none";
+          ch.textContent = isHidden ? "▾" : "▸";
+          collapsed[id] = !isHidden;
+        };
       });
       body.querySelectorAll(".tcar").forEach(function(car){
         car.onclick = function(e){
@@ -379,9 +398,6 @@
     function showDetail(id){
       var n = nodes[id]; if (!n) return;
       var d = document.getElementById("detail");
-      var parentOpts = roots.map(function(r){
-        return '<option value="' + r.id + '"' + (n.parent && n.parent.id === r.id ? " selected" : "") + '>' + esc(r.code + " " + r.name) + '</option>';
-      }).join("");
       d.innerHTML =
         '<div class="d-code">' + esc(n.code) + '</div>'
         + '<div class="d-name">' + esc(n.name) + '</div>'
@@ -390,10 +406,7 @@
         + (n.domains.length ? n.domains.map(function(x){ return '<span class="bd">' + esc(x) + '</span>'; }).join("") : '')
         + '</div>'
         + (n.gaps.length ? '<div class="d-gap"><b>数据缺口</b><ul>' + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>' : '')
-        + (n.level === "二级功能" ? '<div class="d-sec"><h5>所属一级功能</h5>'
-            + '<div class="d-edit"><select id="parentSel">' + parentOpts + '</select>'
-            + '<button id="applyParent">改挂</button></div>'
-            + '<div class="d-hint">也可以把左侧的二级功能卡片拖到某个一级功能卡片上</div></div>' : '')
+        + (n.parent ? '<div class="d-sec"><h5>所属一级功能</h5><p>' + esc(n.parent.code + " " + n.parent.name) + '</p></div>' : '')
         + '<div class="d-sec"><h5>功能定义</h5><p>' + (esc(n.def) || "—") + '</p></div>'
         + (n.req ? '<div class="d-sec"><h5>功能性能要求</h5><p>' + esc(n.req) + '</p></div>' : '')
         + (n.con ? '<div class="d-sec"><h5>实现约束</h5><p>' + esc(n.con) + '</p></div>' : '')
@@ -402,8 +415,6 @@
         + (F.ifOut ? '<div class="d-sec"><h5>发出接口（' + n.ifOut.length + '）</h5>' + ul(n.ifOut, "无") + '</div>' : '')
         + (F.ifIn ? '<div class="d-sec"><h5>接收接口（' + n.ifIn.length + '）</h5>' + ul(n.ifIn, "无") + '</div>' : '')
         + (n.children.length ? '<div class="d-sec"><h5>下级功能（' + n.children.length + '）</h5>' + ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无") + '</div>' : '');
-      var btn = document.getElementById("applyParent");
-      if (btn) btn.onclick = function(){ reparent(id, document.getElementById("parentSel").value); };
     }
 
     function showGapList(){
@@ -439,7 +450,7 @@
 
     if (typeof strip === "function"){
       strip("v" + VER + " · " + tableTitle + " ｜ 一级 " + roots.length + " ｜ 二级 " + (list.length - roots.length)
-        + " ｜ 未归组 " + orphans.length + " ｜ 缺口 " + gapCount + " ｜ 行为 " + Object.keys(REF.beh).length
+        + " ｜ 未归组 " + orphans.length + " ｜ 已隐去删去 " + removed.length + " ｜ 缺口 " + gapCount + " ｜ 行为 " + Object.keys(REF.beh).length
         + " ｜ UC " + Object.keys(REF.uc).length);
     }
   };
