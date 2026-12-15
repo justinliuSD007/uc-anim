@@ -107,6 +107,30 @@
   .bg-h{font-size:12px;color:#3A4A72;font-weight:600;margin-bottom:2px}
   #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1F2328;color:#fff;padding:8px 16px;border-radius:8px;font-size:12.5px;display:none;z-index:99;box-shadow:0 4px 16px rgba(0,0,0,.2)}
   #toast.bad{background:#9B2C2C}
+
+  /* 树连接线 */
+  .tchev{width:14px;flex:0 0 14px;color:#8a919c;font-size:11px;cursor:pointer;text-align:center;user-select:none}
+  .tchev.none{visibility:hidden;cursor:default}
+  .tchildren{position:relative;margin-left:10px;padding-left:0}
+  .tchildren > .tnode{position:relative;padding-left:18px}
+  .tchildren > .tnode::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:2px solid #E3E6EB}
+  .tchildren > .tnode:last-child::before{bottom:auto;height:24px}
+  .tchildren > .tnode::after{content:"";position:absolute;left:0;top:22px;width:16px;border-top:2px solid #E3E6EB}
+
+  /* 一级/二级功能配色 */
+  .tcard.lv1{border-left:4px solid #42469A;background:#F4F5FD}
+  .tcard.lv1 .tname{font-weight:700;color:#2a2f6b}
+  .tcard.lv2{border-left:4px solid #5FA8A0;background:#fff}
+  .tcard.lv2 .tname{font-weight:400;color:#1f2328}
+  .tcard.lv1:hover{border-color:#42469A;background:#EEF0FB}
+  .tcard.lv2:hover{border-color:#B9CFD6;background:#F7FBFA}
+  .tcard.gap{box-shadow:inset 0 0 0 1px #F3C6C0}
+  .tlegend{display:flex;gap:12px;margin-top:8px;font-size:11px;color:#6b7280}
+  .tlegend .lg{display:flex;align-items:center;gap:4px}
+  .tlegend i{display:inline-block;width:10px;height:10px;border-radius:2px}
+  .tlegend .lg1{background:#42469A}
+  .tlegend .lg2{background:#5FA8A0}
+  .tlegend .lgg{background:#FDECEA;border:1px solid #F3C6C0}
 </style>
 </head>
 <body>
@@ -155,7 +179,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.8.3";
+const VER = "0.8.8";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
