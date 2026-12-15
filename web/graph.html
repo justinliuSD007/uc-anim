@@ -186,6 +186,18 @@
   .ed-cancel{border:1px solid #D6D9E0;background:#fff;color:#4b5563;border-radius:6px;font-size:11.5px;padding:3px 10px;cursor:pointer}
   .uc-open{margin-top:8px;border:1px solid #42469A;background:#fff;color:#42469A;border-radius:6px;font-size:12px;padding:4px 10px;cursor:pointer}
   .uc-open:hover{background:#F1F3FC}
+
+  /* UC 时序图弹层 */
+  #ucOverlay{position:fixed;inset:0;background:rgba(15,20,35,.45);display:none;z-index:120;overflow:auto;padding:24px 16px}
+  .uc-modal{background:#fff;border-radius:12px;max-width:1180px;margin:0 auto;box-shadow:0 12px 40px rgba(0,0,0,.25);overflow:hidden}
+  .uc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #E3E6EB;background:#FAFBFC;flex-wrap:wrap}
+  .uc-title{font-size:14px;font-weight:700;color:#1f2328}
+  .uc-actions{display:flex;gap:6px}
+  .uc-btn{font-size:12px;border:1px solid #42469A;background:#42469A;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer}
+  .uc-btn.ghost{background:#fff;color:#42469A}
+  .uc-btn:hover{opacity:.92}
+  .uc-body{padding:14px 18px 22px;max-height:76vh;overflow:auto;background:#fff}
+  .seq-empty,.seq-loading{color:#8a919c;font-size:12.5px;padding:40px;text-align:center}
 </style>
 </head>
 <body>
@@ -235,7 +247,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.6";
+const VER = "0.9.8";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
