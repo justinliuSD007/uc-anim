@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.8";
+  var VER = "0.9.11";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, t4: null, srcField: null };
@@ -564,8 +564,6 @@
         + (n.gaps.length ? '<div class="d-gap"><b>数据缺口</b><ul>' + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>' : '')
         + (n.parent ? sectionRO("所属一级功能", '<p>' + esc(n.parent.code + " " + n.parent.name) + '</p>') : '')
         + sectionEdit("def", "功能定义", n.def)
-        + (F.req ? sectionEdit("req", "功能性能要求", n.req) : '')
-        + (F.con ? sectionEdit("con", "实现约束", n.con) : '')
         + behBlock("承载行为", n.beh, "暂无承载行为")
         + behBlock("依赖行为", n.dep, "无依赖行为")
         + (F.ifOut ? sectionRO("发出接口（" + n.ifOut.length + "）", ul(n.ifOut, "无")) : '')
