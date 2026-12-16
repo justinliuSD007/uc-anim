@@ -205,6 +205,39 @@
   .uc-link{cursor:pointer;color:#2F4F9E;border-bottom:1px dashed #A9B8DA;font-weight:600}
   .uc-link:hover{color:#1F3A8A;border-bottom-style:solid}
   .uc::after,.uc-link::after{content:"↗";font-size:9px;margin-left:2px;opacity:.7;font-weight:400}
+
+  /* 接口统一区 */
+  .if-list{display:flex;flex-direction:column;gap:3px}
+  .if-row{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.75}
+  .if-dir{font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;flex:0 0 auto}
+  .if-dir.out{background:#E7ECFB;color:#2F4F9E}
+  .if-dir.in{background:#E7F5EC;color:#1E6E3C}
+  .if-name{color:#1f2328;min-width:0}
+  .if-route{margin-left:auto;color:#6b7280;font-size:11.5px;white-space:nowrap;flex:0 0 auto}
+  .if-route b{color:#8a919c;font-weight:700;margin:0 2px}
+
+  /* 功能悬停浮层 */
+  #funcHover{position:fixed;z-index:110;display:none;width:430px;max-width:calc(100vw - 24px);background:#fff;border:1px solid #D9DEE8;border-radius:10px;box-shadow:0 8px 28px rgba(20,30,60,.18);padding:10px 12px;font-size:12px;color:#1f2328}
+  .fh-head{font-size:13px;margin-bottom:5px;line-height:1.5}
+  .fh-tags{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
+  .fh-row{display:flex;align-items:baseline;gap:6px;line-height:1.9;flex-wrap:wrap}
+  .fh-k{color:#8a919c;font-size:11.5px;flex:0 0 auto}
+  .fh-v{color:#1f2328;font-size:12px}
+  .fh-sub{font-size:11.5px;color:#5b6472;font-weight:700;margin:8px 0 4px}
+  .fh-ucs{width:100%;border-collapse:collapse;font-size:11.5px}
+  .fh-ucs th{text-align:left;color:#8a919c;font-weight:400;padding:3px 4px;border-bottom:1px solid #E9ECF2}
+  .fh-ucs td{padding:4px;border-bottom:1px solid #F1F3F7;vertical-align:top}
+  .fh-dom{color:#6b7280}
+  .fh-num{text-align:center;width:38px;color:#4b5563}
+  .fh-empty{color:#9aa3b5;font-size:12px;padding:4px 0}
+
+  /* 悬停浮层：按特性域分组 */
+  .fh-dom-blk{margin-bottom:5px}
+  .fh-dom-h{font-weight:700;font-size:12px;color:#2a2f6b;margin:6px 0 2px;display:flex;gap:6px;align-items:baseline}
+  .fh-dom-n{font-weight:400;color:#8a919c;font-size:11px}
+  .fh-ucs{display:flex;flex-direction:column;gap:1px;padding-left:8px;border-left:2px solid #E9ECF2;margin-left:2px}
+  .fh-uc{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;line-height:1.8}
+  .fh-cnt{color:#8a919c;flex:0 0 auto;font-size:11px}
 </style>
 </head>
 <body>
@@ -255,7 +288,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.15";
+const VER = "0.9.19";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
