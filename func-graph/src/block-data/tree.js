@@ -1,9 +1,9 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.13";
+  var VER = "0.9.15";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
-  var REF = { beh: {}, uc: {}, domain: {}, t4: null, srcField: null };
+  var REF = { beh: {}, uc: {}, domain: {}, if: {}, t4: null, srcField: null };
   var collapsed = {};   // 折叠状态，按节点 id 记
   var removed = [];     // 标记「删去」而不显示的记录
 
@@ -46,15 +46,18 @@
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
   function byCode(a, b){ return a.code < b.code ? -1 : 1; }
 
-  var TBL_A05 = "tblJdMftfNNUgyv4", TBL_A04 = "tbl2gY1r6Cr736X2";
+  var TBL_A05 = "tblJdMftfNNUgyv4", TBL_A04 = "tbl2gY1r6Cr736X2", TBL_A06 = "tblBN1Y5XciDkFlt";
 
   /* 拉取行为表与场景用例表，建立引用索引 */
   function loadRefs(){
+    var t6v = null;
     return Promise.all([
       api.base.getTable(TBL_A05).catch(function(){ return null; }),
-      api.base.getTable(TBL_A04).catch(function(){ return null; })
+      api.base.getTable(TBL_A04).catch(function(){ return null; }),
+      api.base.getTable(TBL_A06).catch(function(){ return null; })
     ]).then(function(ts){
-      var t5 = ts[0], t4 = ts[1];
+      var t5 = ts[0], t4 = ts[1], t6 = ts[2];
+      t6v = t6;
       REF.t4 = t4;
       if (t4){
         return loadAllRecords(t4).then(function(recs4){
@@ -103,6 +106,26 @@
           });
         });
       });
+    }).then(function(){
+      if (!t6v) return;
+      return t6v.getFieldMetaList().then(function(fs6){
+        var f6 = { code: null, info: null, uc: null };
+        fs6.forEach(function(f){
+          if (f.name === "接口编号") f6.code = f;
+          if (f.name === "接口信息") f6.info = f;
+          if (f.name === "所属场景用例") f6.uc = f;
+        });
+        return loadAllRecords(t6v).then(function(recs6){
+          recs6.forEach(function(r){
+            REF.if[r.recordId] = {
+              id: r.recordId,
+              code: plain(r, f6.code).trim(),
+              name: plain(r, f6.info).trim(),
+              ucIds: linkIds(r, f6.uc)
+            };
+          });
+        });
+      });
     });
   }
 
@@ -128,7 +151,8 @@
         def: plain(r, F.def).trim(),
         parentIds: linkIds(r, F.parent),
         behIds: linkIds(r, F.beh), depIds: linkIds(r, F.dep),
-        ifOut: linkText(r, F.ifOut), ifIn: linkText(r, F.ifIn),
+        ifOutText: linkText(r, F.ifOut), ifInText: linkText(r, F.ifIn),
+        ifOutIds: linkIds(r, F.ifOut), ifInIds: linkIds(r, F.ifIn),
         adjust: plain(r, F.adjust).trim(),
         domainField: plain(r, F.domain).trim(),
         req: plain(r, F.req).trim(), con: plain(r, F.con).trim(),
@@ -164,6 +188,22 @@
       }
       n.beh = unpack(n.behIds);
       n.dep = unpack(n.depIds);
+      function unpackIf(ids, texts){
+        var arr = [], ucsMap = {};
+        (ids || []).forEach(function(iid){
+          var it = REF.if[iid];
+          if (!it) return;
+          var ucs = it.ucIds.map(function(uid){ return REF.uc[uid]; }).filter(Boolean);
+          ucs.forEach(function(u){ ucsMap[u.id] = u; });
+          arr.push({ i: it, ucs: ucs });
+        });
+        if (!arr.length && texts && texts.length){
+          texts.forEach(function(t){ arr.push({ i: { id: "", code: "", name: t, ucIds: [] }, ucs: [] }); });
+        }
+        return { list: arr, ucs: Object.keys(ucsMap).map(function(k){ return ucsMap[k]; }) };
+      }
+      n.ifOut = unpackIf(n.ifOutIds, n.ifOutText);
+      n.ifIn = unpackIf(n.ifInIds, n.ifInText);
       var dom = n.domainField ? [n.domainField] : [];
       n.domains = dom.concat(n.beh.domains.filter(function(d){ return dom.indexOf(d) < 0; }));
       var g = [];
@@ -172,7 +212,7 @@
       if (n.level === "一级功能" && n.children.length === 0) g.push("无二级功能");
       if (!n.def) g.push("无功能定义");
       if (F.ifOut || F.ifIn) {
-        if (n.level === "二级功能" && n.ifOut.length + n.ifIn.length === 0) g.push("无接口");
+        if (n.level === "二级功能" && n.ifOutIds.length + n.ifInIds.length === 0) g.push("无接口");
       }
       n.gaps = g;
     });
@@ -550,6 +590,31 @@
       });
     }
 
+    function ifBlock(title, pack, empty){
+      if (!pack.list.length) return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（0）</span></h5><div class="d-empty">' + empty + '</div></div>';
+      var byUc = {}, order = [];
+      pack.list.forEach(function(x){
+        if (!x.ucs.length){
+          if (order.indexOf("_none") < 0) order.push("_none");
+          (byUc["_none"] = byUc["_none"] || []).push(x.i);
+        }
+        x.ucs.forEach(function(u){
+          if (order.indexOf(u.id) < 0) order.push(u.id);
+          (byUc[u.id] = byUc[u.id] || []).push(x.i);
+        });
+      });
+      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span></h5>';
+      order.forEach(function(k){
+        var u = k === "_none" ? null : REF.uc[k];
+        html += '<div class="beh-group"><div class="bg-h">'
+          + (u ? '<span class="uc-link" data-uc="' + u.id + '">' + esc(u.code + " " + u.name) + '</span>' + (u.domain ? ' <span class="dom">' + esc(u.domain) + '</span>' : "") : "未关联 UC")
+          + '</div><ul class="d-list">'
+          + byUc[k].map(function(it){ return '<li>' + esc(it.name || it.code || "") + '</li>'; }).join("")
+          + '</ul></div>';
+      });
+      return html + '</div>';
+    }
+
     function showDetail(id){
       var n = nodes[id]; if (!n) return;
       var d = document.getElementById("detail");
@@ -565,8 +630,8 @@
         + sectionEdit("def", "功能定义", n.def)
         + behBlock("承载行为", n.beh, "暂无承载行为")
         + behBlock("依赖行为", n.dep, "无依赖行为")
-        + (F.ifOut ? sectionRO("发出接口（" + n.ifOut.length + "）", ul(n.ifOut, "无")) : '')
-        + (F.ifIn ? sectionRO("接收接口（" + n.ifIn.length + "）", ul(n.ifIn, "无")) : '')
+        + (F.ifOut ? ifBlock("发出接口", n.ifOut, "无") : '')
+        + (F.ifIn ? ifBlock("接收接口", n.ifIn, "无") : '')
         + (n.children.length ? sectionRO("下级功能（" + n.children.length + "）", ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无")) : '');
 
       d.querySelectorAll(".mini-edit").forEach(function(btn){
