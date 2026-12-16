@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.15";
+  var VER = "0.9.19";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, if: {}, t4: null, srcField: null };
@@ -109,11 +109,15 @@
     }).then(function(){
       if (!t6v) return;
       return t6v.getFieldMetaList().then(function(fs6){
-        var f6 = { code: null, info: null, uc: null };
+        var f6 = { code: null, info: null, uc: null, dir: null, type: null, send: null, recv: null };
         fs6.forEach(function(f){
           if (f.name === "接口编号") f6.code = f;
           if (f.name === "接口信息") f6.info = f;
           if (f.name === "所属场景用例") f6.uc = f;
+          if (f.name === "方向") f6.dir = f;
+          if (f.name === "类型") f6.type = f;
+          if (f.name === "发出功能") f6.send = f;
+          if (f.name === "接收功能") f6.recv = f;
         });
         return loadAllRecords(t6v).then(function(recs6){
           recs6.forEach(function(r){
@@ -121,6 +125,10 @@
               id: r.recordId,
               code: plain(r, f6.code).trim(),
               name: plain(r, f6.info).trim(),
+              dir: plain(r, f6.dir).trim(),
+              type: plain(r, f6.type).trim(),
+              send: linkText(r, f6.send),
+              recv: linkText(r, f6.recv),
               ucIds: linkIds(r, f6.uc)
             };
           });
@@ -188,22 +196,39 @@
       }
       n.beh = unpack(n.behIds);
       n.dep = unpack(n.depIds);
-      function unpackIf(ids, texts){
+      // 发出与接收合并成一个接口列表；每条标明方向、对方（外部主体或功能）
+      function unpackIf(ids, texts, kind){
         var arr = [], ucsMap = {};
         (ids || []).forEach(function(iid){
           var it = REF.if[iid];
           if (!it) return;
           var ucs = it.ucIds.map(function(uid){ return REF.uc[uid]; }).filter(Boolean);
           ucs.forEach(function(u){ ucsMap[u.id] = u; });
-          arr.push({ i: it, ucs: ucs });
+          var parts = String(it.dir || "").split("→").map(function(x){ return x.trim(); });
+          var left = parts[0] || "", right = parts[1] || "";
+          var other = "";
+          if (kind === "out"){
+            other = (it.recv && it.recv.length) ? it.recv.join("、") : (right && right !== "GAC-A6" ? right : left);
+          } else {
+            other = (it.send && it.send.length) ? it.send.join("、") : (left && left !== "GAC-A6" ? left : right);
+          }
+          arr.push({ kind: kind, i: it, other: other, ucs: ucs });
         });
         if (!arr.length && texts && texts.length){
-          texts.forEach(function(t){ arr.push({ i: { id: "", code: "", name: t, ucIds: [] }, ucs: [] }); });
+          texts.forEach(function(t){ arr.push({ kind: kind, i: { id: "", code: "", name: t, dir: "", type: "", ucIds: [] }, other: "", ucs: [] }); });
         }
         return { list: arr, ucs: Object.keys(ucsMap).map(function(k){ return ucsMap[k]; }) };
       }
-      n.ifOut = unpackIf(n.ifOutIds, n.ifOutText);
-      n.ifIn = unpackIf(n.ifInIds, n.ifInText);
+      var ifOutPack = unpackIf(n.ifOutIds, n.ifOutText, "out");
+      var ifInPack = unpackIf(n.ifInIds, n.ifInText, "in");
+      var seenIf = {};
+      n.ifAll = { list: [], ucs: [] };
+      ifOutPack.list.concat(ifInPack.list).forEach(function(x){
+        var key = (x.i.id || x.i.name) + "|" + x.kind;
+        if (seenIf[key]) return; seenIf[key] = 1;
+        n.ifAll.list.push(x);
+      });
+      n.ifAll.ucs = ifOutPack.ucs.concat(ifInPack.ucs.filter(function(u){ return ifOutPack.ucs.indexOf(u) < 0; }));
       var dom = n.domainField ? [n.domainField] : [];
       n.domains = dom.concat(n.beh.domains.filter(function(d){ return dom.indexOf(d) < 0; }));
       var g = [];
@@ -359,6 +384,84 @@
       bind();
     }
 
+    var hoverTimer = null, hideTimer = null;
+    function ucStats(n){
+      var map = {};
+      function add(u, key){
+        if (!map[u.id]) map[u.id] = { u: u, beh: 0, dep: 0, ifc: 0 };
+        map[u.id][key]++;
+      }
+      n.beh.list.forEach(function(x){ x.ucs.forEach(function(u){ add(u, "beh"); }); });
+      n.dep.list.forEach(function(x){ x.ucs.forEach(function(u){ add(u, "dep"); }); });
+      n.ifAll.list.forEach(function(x){ x.ucs.forEach(function(u){ add(u, "ifc"); }); });
+      return Object.keys(map).map(function(k){ return map[k]; });
+    }
+    function hideHover(){
+      var h = document.getElementById("funcHover");
+      if (h) h.style.display = "none";
+    }
+    function hideHoverSoon(){
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideHover, 160);
+    }
+    function scheduleHover(card){
+      clearTimeout(hoverTimer); clearTimeout(hideTimer);
+      hoverTimer = setTimeout(function(){ showHover(card); }, 320);
+    }
+    function showHover(card){
+      var id = card.getAttribute("data-id");
+      var n = nodes[id];
+      if (!n) return;
+      var h = document.getElementById("funcHover");
+      if (!h){
+        h = document.createElement("div");
+        h.id = "funcHover";
+        document.body.appendChild(h);
+        h.onmouseenter = function(){ clearTimeout(hideTimer); };
+        h.onmouseleave = hideHoverSoon;
+      }
+      var stats = ucStats(n);
+      // 以产品特性域为牵引：先列域，再列该域下的 UC
+      var domMap = {}, domOrder = [];
+      function addDom(d){
+        if (domOrder.indexOf(d) < 0){ domOrder.push(d); domMap[d] = []; }
+      }
+      n.domains.forEach(addDom);
+      stats.forEach(function(x){ addDom(x.u.domain || "未分域"); domMap[x.u.domain || "未分域"].push(x); });
+      domOrder = domOrder.filter(function(d){ return domMap[d].length || n.domains.indexOf(d) >= 0; });
+      var domHtml = domOrder.map(function(d){
+        var list = (domMap[d] || []).slice().sort(function(a, b){ return a.u.code < b.u.code ? -1 : 1; });
+        return '<div class="fh-dom-blk"><div class="fh-dom-h">' + esc(d)
+          + '<span class="fh-dom-n">' + (list.length ? list.length + ' 个 UC' : '暂无关联 UC') + '</span></div>'
+          + (list.length
+              ? '<div class="fh-ucs">' + list.map(function(x){
+                  return '<div class="fh-uc"><span class="uc-link" data-uc="' + x.u.id + '">' + esc(x.u.code + " " + x.u.name) + '</span>'
+                    + '<span class="fh-cnt">行为 ' + x.beh + ' · 接口 ' + x.ifc + '</span></div>';
+                }).join("") + '</div>'
+              : '')
+          + '</div>';
+      }).join("");
+      var tags = '<span class="bd">' + esc(n.level || "—") + '</span>'
+        + (n.adjust ? '<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>' : '')
+        + (n.gaps.length ? '<span class="bd bad">' + n.gaps.length + ' 处缺</span>' : '');
+      h.innerHTML =
+        '<div class="fh-head"><span class="uc-code">' + esc(n.code) + '</span> <b>' + esc(n.name) + '</b></div>'
+        + '<div class="fh-tags">' + tags + '</div>'
+        + '<div class="fh-row"><span class="fh-k">承载行为</span><span class="fh-v">' + n.beh.list.length + ' 条</span>'
+        + '<span class="fh-k" style="margin-left:10px">依赖行为</span><span class="fh-v">' + n.dep.list.length + ' 条</span>'
+        + '<span class="fh-k" style="margin-left:10px">接口</span><span class="fh-v">' + n.ifAll.list.length + ' 条</span></div>'
+        + '<div class="fh-sub">产品特性域与 UC（' + domOrder.length + ' 个域 / ' + stats.length + ' 个 UC）</div>'
+        + (domHtml || '<div class="fh-empty">暂无关联 UC</div>');
+      h.style.display = "block";
+      var r = card.getBoundingClientRect();
+      var hw = h.offsetWidth, hh = h.offsetHeight;
+      var x = r.right + 10, y = r.top - 6;
+      if (x + hw > window.innerWidth - 10) x = Math.max(10, r.left - hw - 10);
+      if (y + hh > window.innerHeight - 10) y = Math.max(10, window.innerHeight - hh - 10);
+      h.style.left = x + "px";
+      h.style.top = y + "px";
+    }
+
     function bind(){
       body.querySelectorAll(".tcard").forEach(function(el){
         el.onclick = function(e){
@@ -395,6 +498,10 @@
           ch.textContent = isHidden ? "▾" : "▸";
           collapsed[id] = !isHidden;
         };
+      });
+      body.querySelectorAll(".tcard").forEach(function(card){
+        card.onmouseenter = function(){ scheduleHover(card); };
+        card.onmouseleave = function(){ hideHoverSoon(); };
       });
       body.querySelectorAll(".tcar").forEach(function(car){
         car.onclick = function(e){
@@ -596,11 +703,11 @@
       pack.list.forEach(function(x){
         if (!x.ucs.length){
           if (order.indexOf("_none") < 0) order.push("_none");
-          (byUc["_none"] = byUc["_none"] || []).push(x.i);
+          (byUc["_none"] = byUc["_none"] || []).push(x);
         }
         x.ucs.forEach(function(u){
           if (order.indexOf(u.id) < 0) order.push(u.id);
-          (byUc[u.id] = byUc[u.id] || []).push(x.i);
+          (byUc[u.id] = byUc[u.id] || []).push(x);
         });
       });
       var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span></h5>';
@@ -608,9 +715,18 @@
         var u = k === "_none" ? null : REF.uc[k];
         html += '<div class="beh-group"><div class="bg-h">'
           + (u ? '<span class="uc-link" data-uc="' + u.id + '">' + esc(u.code + " " + u.name) + '</span>' + (u.domain ? ' <span class="dom">' + esc(u.domain) + '</span>' : "") : "未关联 UC")
-          + '</div><ul class="d-list">'
-          + byUc[k].map(function(it){ return '<li>' + esc(it.name || it.code || "") + '</li>'; }).join("")
-          + '</ul></div>';
+          + '</div><div class="if-list">'
+          + byUc[k].map(function(x){
+              var it = x.i;
+              var isFn = /A6-AF/.test(x.other || "");
+              var who = esc(x.other || "未填对方") + (x.other ? (isFn ? '（功能）' : '（外部）') : '');
+              var dirTag = x.kind === "out" ? '<span class="if-dir out">发出</span>' : '<span class="if-dir in">接收</span>';
+              var route = x.kind === "out"
+                ? '<span class="if-route">本功能 <b>→</b> ' + who + '</span>'
+                : '<span class="if-route">' + who + ' <b>→</b> 本功能</span>';
+              return '<div class="if-row">' + dirTag + '<span class="if-name">' + esc(it.name || it.code || "") + '</span>' + route + '</div>';
+            }).join("")
+          + '</div></div>';
       });
       return html + '</div>';
     }
@@ -630,8 +746,7 @@
         + sectionEdit("def", "功能定义", n.def)
         + behBlock("承载行为", n.beh, "暂无承载行为")
         + behBlock("依赖行为", n.dep, "无依赖行为")
-        + (F.ifOut ? ifBlock("发出接口", n.ifOut, "无") : '')
-        + (F.ifIn ? ifBlock("接收接口", n.ifIn, "无") : '')
+        + ((F.ifOut || F.ifIn) ? ifBlock("接口", n.ifAll, "无") : '')
         + (n.children.length ? sectionRO("下级功能（" + n.children.length + "）", ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无")) : '');
 
       d.querySelectorAll(".mini-edit").forEach(function(btn){
@@ -675,6 +790,7 @@
 
     var onlyGap = false;
     render("", false);
+    body.addEventListener("scroll", hideHover);
     // UC 标签/标题点击：走记录视图
     if (window.__ucClickHandler) document.removeEventListener("click", window.__ucClickHandler, true);
     window.__ucClickHandler = function(e){
