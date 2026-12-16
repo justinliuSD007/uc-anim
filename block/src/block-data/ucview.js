@@ -1,6 +1,9 @@
-/* ---------- A04 场景用例：UC 总览 + 分域用例图（数据来自表字段） ---------- */
+/* ---------- A04 场景用例：总览 / UC 图 / UC 详情（说明书+行为+接口+时序图） ---------- */
 (function(){
   var NS = "http://www.w3.org/2000/svg";
+  var T4 = "tbl2gY1r6Cr736X2";
+  var t4Handle = null, srcFieldId = null, F = {};
+
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
   function el(tag, attrs, parent){
     var e = document.createElementNS(NS, tag);
@@ -37,13 +40,10 @@
     });
     return out.filter(Boolean);
   }
-
-  /* 从时序图源码里解析：主执行者、相关方、对外转出的 UC */
   function parseSrc(src){
     var main = "", related = [], ext = [];
     if (!src) return { main: main, related: related, ext: ext };
-    var lines = src.split("\n");
-    var curBox = "";
+    var lines = src.split("\n"), curBox = "";
     lines.forEach(function(raw){
       var s = raw.trim();
       var bm = s.match(/^box\b(.*)$/);
@@ -62,21 +62,39 @@
     return { main: main, related: related, ext: ext };
   }
 
+  var FIELDS = [
+    { key: "spec", list: [
+      { name: "主执行者", ro: true }, { name: "相关方", ro: true },
+      { name: "触发", edit: true }, { name: "前置条件", edit: true },
+      { name: "正常结果", edit: true }, { name: "可选结果", edit: true }, { name: "后置条件", edit: true }
+    ]},
+    { key: "beh", title: "行为", list: [
+      { name: "产生行为", ro: true }, { name: "复用的行为", ro: true }
+    ]},
+    { key: "ifc", title: "接口信息", list: [
+      { name: "关联接口信息", ro: true }, { name: "UAS级功能接口信息（FICD）", ro: true }
+    ]},
+    { key: "other", title: "其他", list: [
+      { name: "产品特性域", ro: true }, { name: "运行场景", ro: true }, { name: "UC详情", ro: true }
+    ]}
+  ];
+
   function loadUCs(){
     var fNo = findField("场景用例编号"), fName = findField("场景用例名称"),
         fDom = findField("产品特性域"), fSrc = findField("时序图源码"),
-        fBrief = findField("场景用例概述");
+        fBrief = findField("场景用例概述"), fMap = findField("UC图");
+    if (fSrc) srcFieldId = fSrc.id;
     return (api.records || []).map(function(r){
       var p = parseSrc(plain(r, fSrc));
+      var dom = linkText(r, fDom).join("") || "未分域";
+      var map = fMap ? plain(r, fMap).trim() : "";
       return {
-        id: r.recordId,
+        id: r.recordId, rec: r,
         no: plain(r, fNo).trim(),
         name: plain(r, fName).trim(),
         brief: plain(r, fBrief).trim(),
-        domain: linkText(r, fDom).join("") || "未分域",
-        main: p.main || "未标明",
-        related: p.related,
-        ext: p.ext
+        domain: dom, diagram: map || dom,
+        main: p.main || "未标明", related: p.related, ext: p.ext
       };
     }).filter(function(x){ return x.no; }).sort(function(a, b){ return a.no < b.no ? -1 : 1; });
   }
@@ -85,17 +103,31 @@
     return !!(findField("场景用例编号") && findField("时序图源码"));
   };
 
+  /* 读最新记录（失败退回缓存） */
+  function freshRecord(u){
+    try {
+      if (!t4Handle && api.base) t4Handle = api.base.getTable(T4);
+      if (t4Handle){
+        return Promise.resolve(t4Handle).then(function(t){
+          return (t.getRecordById ? t.getRecordById(u.id) : null);
+        }).then(function(rec){ return rec || u.rec; }).catch(function(){ return u.rec; });
+      }
+    } catch (e) {}
+    return Promise.resolve(u.rec);
+  }
+
   window.renderUCView = function(){
+    t4Handle = null;
     var ucs = loadUCs();
-    var domains = [];
-    ucs.forEach(function(u){ if (domains.indexOf(u.domain) < 0) domains.push(u.domain); });
-    domains.sort();
-    var sel = { domain: domains[0] || "", uc: null, overview: true };
+    var diagrams = [];
+    ucs.forEach(function(u){ if (diagrams.indexOf(u.diagram) < 0) diagrams.push(u.diagram); });
+    diagrams.sort();
+    var sel = { mode: "overview", diagram: null, uc: null };
 
     var side = document.getElementById("side"), stage = document.getElementById("stage");
     document.getElementById("graph").style.display = "none";
     document.getElementById("hint").style.display = "none";
-    side.style.width = "330px"; side.style.flex = "0 0 330px";
+    side.style.width = "320px"; side.style.flex = "0 0 320px";
     side.innerHTML = '';
     stage.innerHTML = '<div class="uc-stage" id="ucStage"></div>';
 
@@ -108,20 +140,21 @@
     body.className = "uc-list";
     side.appendChild(body);
 
-    function renderDomains(){
+    function findUC(id){ return ucs.filter(function(x){ return x.id === id; })[0]; }
+
+    function renderChips(){
       document.getElementById("ucDomains").innerHTML =
-        '<span class="dom-chip" data-dom="__all__">全部 UC</span>'
-        + domains.map(function(d){
-            return '<span class="dom-chip' + (sel.domain === d && !sel.overview ? " on" : "") + '" data-dom="' + esc(d) + '">' + esc(d) + '</span>';
+        '<span class="dom-chip' + (sel.mode === "overview" ? " on" : "") + '" data-dgm="__all__">UC 总览</span>'
+        + diagrams.map(function(d){
+            var on = (sel.mode === "diagram" && sel.diagram === d) || (sel.mode === "detail" && sel.uc && sel.uc.diagram === d);
+            return '<span class="dom-chip' + (on ? " on" : "") + '" data-dgm="' + esc(d) + '">' + esc(d) + '</span>';
           }).join("");
-      document.querySelectorAll(".dom-chip").forEach(function(el){
-        el.onclick = function(){
-          var d = el.getAttribute("data-dom");
-          if (d === "__all__"){ sel.overview = true; }
-          else { sel.overview = false; sel.domain = d; }
-          renderList(document.getElementById("ucSearch").value);
-          renderMain();
-          renderDomains();
+      document.querySelectorAll("#ucDomains .dom-chip").forEach(function(el2){
+        el2.onclick = function(){
+          var d = el2.getAttribute("data-dgm");
+          if (d === "__all__"){ sel.mode = "overview"; sel.uc = null; }
+          else { sel.mode = "diagram"; sel.diagram = d; sel.uc = null; }
+          renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
         };
       });
     }
@@ -129,98 +162,324 @@
     function renderList(kw){
       var k = (kw || "").trim().toLowerCase();
       var items = ucs.filter(function(u){
-        if (!sel.overview && u.domain !== sel.domain) return false;
+        if (sel.mode === "diagram" && u.diagram !== sel.diagram) return false;
         return !k || (u.no + " " + u.name).toLowerCase().indexOf(k) >= 0;
       });
       body.innerHTML = items.map(function(u){
-        return '<div class="uc-item" data-id="' + u.id + '"><div class="uc-item-l"><span class="uc-code">' + esc(u.no) + '</span>'
+        var on = sel.mode === "detail" && sel.uc && sel.uc.id === u.id;
+        return '<div class="uc-item' + (on ? " on" : "") + '" data-id="' + u.id + '"><div class="uc-item-l"><span class="uc-code">' + esc(u.no) + '</span>'
           + '<span class="uc-item-n">' + esc(u.name) + '</span></div>'
-          + '<div class="uc-item-m">' + esc(u.main) + (u.ext.length ? ' ｜ 转 ' + esc(u.ext.join(" ")) : "") + '</div></div>';
+          + '<div class="uc-item-m">' + esc(u.main) + ' ｜ ' + esc(u.diagram) + (u.ext.length ? ' ｜ 转 ' + esc(u.ext.join(" ")) : "") + '</div></div>';
       }).join("") || '<div class="tree-empty">没有匹配的 UC</div>';
-      body.querySelectorAll(".uc-item").forEach(function(el){
-        el.onclick = function(){
-          var id = el.getAttribute("data-id");
-          var u = ucs.filter(function(x){ return x.id === id; })[0];
+      body.querySelectorAll(".uc-item").forEach(function(el2){
+        el2.onclick = function(){
+          var u = findUC(el2.getAttribute("data-id"));
           if (!u) return;
-          sel.uc = u; sel.domain = u.domain; sel.overview = false;
-          body.querySelectorAll(".uc-item").forEach(function(x){ x.classList.toggle("on", x.getAttribute("data-id") === id); });
-          renderDomains();
-          renderMain();
+          sel.mode = "detail"; sel.uc = u; sel.diagram = u.diagram;
+          body.querySelectorAll(".uc-item").forEach(function(x){ x.classList.toggle("on", x === el2); });
+          renderChips(); renderMain();
         };
       });
-      if (sel.uc) body.querySelectorAll(".uc-item").forEach(function(x){ x.classList.toggle("on", x.getAttribute("data-id") === sel.uc.id); });
     }
 
     function renderMain(){
       var st = document.getElementById("ucStage");
-      if (sel.overview){ st.innerHTML = overviewHtml(); return; }
-      st.innerHTML = '<div class="uc-stage-head"><span class="uc-code">' + esc(sel.domain) + '</span> 用例图</div><div id="ucSvg"></div>'
-        + '<div id="ucRel"></div>';
-      drawDomain(sel.domain);
-      if (sel.uc) drawUCInfo(sel.uc);
+      if (sel.mode === "overview"){ st.innerHTML = overviewHtml(); bindOverview(); return; }
+      if (sel.mode === "diagram"){ st.innerHTML = '<div class="uc-stage-head">' + esc(sel.diagram) + ' · UC 图</div><div id="ucSvg"></div><div id="ucRel"></div>'; renderUseCase(sel.diagram); return; }
+      renderDetail(sel.uc);
     }
 
     function overviewHtml(){
-      var html = '<div class="uc-stage-head">UC 总览 · 6 个产品特性域</div><div class="ov-grid">';
-      domains.forEach(function(d){
-        var list = ucs.filter(function(u){ return u.domain === d; });
-        var mains = [];
-        list.forEach(function(u){ if (mains.indexOf(u.main) < 0) mains.push(u.main); });
-        html += '<div class="ov-card"><div class="ov-h">' + esc(d) + '</div>'
+      var html = '<div class="uc-stage-head">UC 总览 · ' + diagrams.length + ' 张 UC 图 / ' + ucs.length + ' 个 UC</div><div class="ov-grid">';
+      diagrams.forEach(function(d){
+        var list = ucs.filter(function(u){ return u.diagram === d; });
+        var mains = [], doms = [];
+        list.forEach(function(u){ if (mains.indexOf(u.main) < 0) mains.push(u.main); if (doms.indexOf(u.domain) < 0) doms.push(u.domain); });
+        html += '<div class="ov-card"><div class="ov-h" data-dgm="' + esc(d) + '">' + esc(d) + '</div>'
           + '<div class="ov-m">主执行者：' + esc(mains.join("、")) + '</div>'
+          + '<div class="ov-m">产品特性域：' + esc(doms.join("、")) + '</div>'
           + '<ul class="ov-ucs">' + list.map(function(u){
               return '<li data-uc="' + u.id + '"><span class="uc-code">' + esc(u.no) + '</span> ' + esc(u.name) + '</li>';
             }).join("") + '</ul></div>';
       });
-      html += '</div>';
-      setTimeout(function(){
-        document.querySelectorAll(".ov-ucs li").forEach(function(el){
-          el.onclick = function(){
-            var u = ucs.filter(function(x){ return x.id === el.getAttribute("data-uc"); })[0];
-            if (!u) return;
-            sel.uc = u; sel.domain = u.domain; sel.overview = false;
-            renderDomains(); renderList(document.getElementById("ucSearch").value); renderMain();
-          };
-        });
-      }, 0);
-      return html;
+      return html + '</div>';
+    }
+    function bindOverview(){
+      document.querySelectorAll("#ucStage .ov-h").forEach(function(el2){
+        el2.style.cursor = "pointer";
+        el2.onclick = function(){
+          sel.mode = "diagram"; sel.diagram = el2.getAttribute("data-dgm"); sel.uc = null;
+          renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
+        };
+      });
+      document.querySelectorAll("#ucStage .ov-ucs li").forEach(function(el2){
+        el2.onclick = function(){
+          var u = findUC(el2.getAttribute("data-uc"));
+          if (!u) return;
+          sel.mode = "detail"; sel.uc = u; sel.diagram = u.diagram;
+          renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
+        };
+      });
     }
 
-    /* 分域用例图：主执行者 → UC（节点内标相关方），同域 extend 虚线，跨域列下方 */
-    function drawDomain(domain){
-      var list = ucs.filter(function(u){ return u.domain === domain; });
+    /* ---------- UC 详情：上=记录数据（可改），下=时序图 ---------- */
+    function fieldHtml(item, rec){
+      var f = findField(item.name);
+      if (!f) return "";
+      if (item.ro){
+        var vals = linkText(rec, f);
+        var isLink = f.type === 18 || f.type === 21;
+        var content;
+        if (isLink){
+          content = vals.length
+            ? vals.map(function(t){ return '<span class="uc-tag">' + esc(t) + '</span>'; }).join("")
+            : '<span class="ud-empty">—</span>';
+        } else {
+          var v = plain(rec, f).trim();
+          if (f.name === "UC详情" && v){
+            var raw = rec.fields ? rec.fields[f.id] : null;
+            var url = raw && raw.link ? raw.link : "";
+            content = url ? '<a class="ud-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(v) + '</a>' : esc(v);
+          } else {
+            content = v ? esc(v) : '<span class="ud-empty">—</span>';
+          }
+        }
+        return '<div class="ud-field ro"><div class="ud-fh"><span class="ud-k">' + esc(item.name) + '</span></div><div class="ud-fv">' + content + '</div></div>';
+      }
+      // 可编辑
+      var val = plain(rec, f).trim();
+      return '<div class="ud-field ed" data-fid="' + f.id + '" data-fname="' + esc(item.name) + '">'
+        + '<div class="ud-fh"><span class="ud-k">' + esc(item.name) + '</span><button class="mini-edit">编辑</button></div>'
+        + '<div class="ed-view"><div class="ud-fv">' + (val ? esc(val).replace(/\n/g, "<br>") : '<span class="ud-empty">—</span>') + '</div></div>'
+        + '<div class="ed-form"><textarea rows="3">' + esc(val) + '</textarea>'
+        + '<div class="ed-acts"><button class="ed-save">保存</button><button class="ed-cancel">取消</button></div></div>'
+        + '</div>';
+    }
+
+    function renderDetail(u){
+      var st = document.getElementById("ucStage");
+      st.innerHTML = '<div class="ud-wrap"><div class="ud-loading">正在读取最新记录…</div></div>';
+      freshRecord(u).then(function(rec){
+        if (rec) u.rec = rec;
+        u.main = parseSrc(plain(rec, findField("时序图源码"))).main || u.main;
+        u.related = parseSrc(plain(rec, findField("时序图源码"))).related;
+        st.innerHTML = detailHtml(u, rec);
+        bindDetail(u);
+        loadSeq(u, rec);
+      });
+    }
+
+    function detailHtml(u, rec){
+      var secHtml = FIELDS.map(function(sec){
+        var rows = sec.list.map(function(item){ return fieldHtml(item, rec); }).join("");
+        if (!rows) return "";
+        var title = sec.title || "用例说明书";
+        return '<div class="ud-sec"><div class="ud-sh">' + esc(title) + '</div><div class="ud-grid">' + rows + '</div></div>';
+      }).join("");
+      return '<div class="ud-wrap">'
+        + '<div class="ud-head"><div class="ud-title"><span class="uc-code">' + esc(u.no) + '</span> <b>' + esc(u.name) + '</b>'
+        + (u.diagram ? ' <span class="dom">' + esc(u.diagram) + '</span>' : '') + '</div>'
+        + '<div class="ud-actions"><button id="udBack" class="uc-btn ghost">← 返回 UC 图</button>'
+        + '<button id="udRec" class="uc-btn">打开飞书记录</button></div></div>'
+        + secHtml
+        + '<div class="ud-seq"><div class="ud-sh">时序图</div><div id="udSeq"></div></div>'
+        + '</div>';
+    }
+
+    function bindDetail(u){
+      var st = document.getElementById("ucStage");
+      var back = document.getElementById("udBack");
+      if (back) back.onclick = function(){
+        sel.mode = "diagram"; sel.diagram = u.diagram; sel.uc = null;
+        renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
+      };
+      var recBtn = document.getElementById("udRec");
+      if (recBtn) recBtn.onclick = function(){
+        try {
+          var sdk = api.sdk || window.BlockBitable;
+          var ui = sdk && sdk.bitable && sdk.bitable.ui;
+          if (ui && ui.showRecordDetailDialog) Promise.resolve(ui.showRecordDetailDialog({ tableId: T4, recordId: u.id })).catch(function(){});
+        } catch (e){}
+      };
+      st.querySelectorAll(".mini-edit").forEach(function(btn){
+        btn.onclick = function(){
+          var sec = btn.closest(".ud-field");
+          sec.querySelector(".ed-view").style.display = "none";
+          sec.querySelector(".ed-form").style.display = "block";
+          btn.style.display = "none";
+        };
+      });
+      st.querySelectorAll(".ed-cancel").forEach(function(btn){
+        btn.onclick = function(){
+          var sec = btn.closest(".ud-field");
+          sec.querySelector(".ed-view").style.display = "";
+          sec.querySelector(".ed-form").style.display = "none";
+          sec.querySelector(".mini-edit").style.display = "";
+        };
+      });
+      st.querySelectorAll(".ed-save").forEach(function(btn){
+        btn.onclick = function(){
+          var sec = btn.closest(".ud-field");
+          var fid = sec.getAttribute("data-fid"), fname = sec.getAttribute("data-fname");
+          var val = sec.querySelector("textarea").value;
+          saveField(u, fid, fname, val);
+        };
+      });
+    }
+
+    function saveField(u, fid, fname, val){
+      if (!api.table || !api.table.setCellValue){
+        if (typeof toast === "function") toast("当前环境不支持写入", true);
+        return;
+      }
+      api.table.setCellValue(fid, u.id, val).then(function(res){
+        if (res === false) throw new Error("返回 false");
+        return freshRecord(u);
+      }).then(function(rec){
+        if (rec) u.rec = rec;
+        var now = plain(rec, { id: fid }).trim();
+        if ((now || "") !== (val || "")) throw new Error("回读内容不一致");
+        if (typeof toast === "function") toast("已保存「" + fname + "」", false);
+        renderList(document.getElementById("ucSearch").value);
+        renderDetail(u);
+      }).catch(function(err){
+        if (typeof toast === "function") toast("保存失败：" + ((err && err.message) || err), true);
+      });
+    }
+
+    function loadSeq(u, rec){
+      var box = document.getElementById("udSeq");
+      if (!box) return;
+      box.innerHTML = '<div class="seq-loading">正在渲染时序图…</div>';
+      var src = plain(rec, findField("时序图源码"));
+      if (window.SeqView && src) window.SeqView.render(box, src);
+      else box.innerHTML = '<div class="seq-empty">该 UC 尚未填写时序图源码</div>';
+    }
+
+    /* ---------- UC 图：mermaid usecase-beta 渲染（失败回退自绘 SVG） ---------- */
+    var mmdPromise = null, mmdSeq = 0;
+    function loadMermaid(){
+      if (window.mermaid && window.mermaid.render) return Promise.resolve(window.mermaid);
+      if (mmdPromise) return mmdPromise;
+      mmdPromise = new Promise(function(resolve, reject){
+        var s = document.createElement("script");
+        s.src = "./vendor/mermaid-bundle.js";
+        s.onload = function(){
+          try {
+            if (!window.mermaid) return reject(new Error("mermaid 未就绪"));
+            window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose" });
+            resolve(window.mermaid);
+          } catch (e){ reject(e); }
+        };
+        s.onerror = function(){ reject(new Error("mermaid 脚本加载失败")); };
+        document.head.appendChild(s);
+      });
+      return mmdPromise;
+    }
+    function lbl(t){ return '"' + String(t == null ? "" : t).replace(/"/g, "#quot;").replace(/\n/g, " ") + '"'; }
+    function ucId(no){ return "U_" + String(no).replace(/[^A-Za-z0-9_]/g, "_"); }
+    function buildMmdSource(name, list){
       var byNo = {};
       ucs.forEach(function(u){ byNo[u.no] = u; });
-      var mains = [];
-      list.forEach(function(u){ if (mains.indexOf(u.main) < 0) mains.push(u.main); });
+      var actorIds = {}, src = ["usecase-beta", "direction LR"];
+      list.forEach(function(u){
+        if (!actorIds[u.main]) actorIds[u.main] = "A" + (Object.keys(actorIds).length + 1);
+      });
+      Object.keys(actorIds).forEach(function(m){ src.push("actor " + actorIds[m] + "(" + lbl(m) + ")"); });
+      src.push("systemBoundary b1[" + lbl(name) + "]");
+      list.forEach(function(u){ src.push("  " + ucId(u.no) + "(" + lbl(u.no + " " + u.name) + ")"); });
+      src.push("end");
+      list.forEach(function(u){ src.push(actorIds[u.main] + " --> " + ucId(u.no)); });
+      var seen = {};
+      list.forEach(function(u){
+        (u.ext || []).forEach(function(t){
+          var x = byNo[t];
+          if (!x || x.diagram !== name) return;
+          var key = u.no + ">" + t;
+          if (seen[key]) return; seen[key] = 1;
+          src.push(ucId(u.no) + " ..> : extend " + ucId(t));
+        });
+      });
+      return src.join("\n");
+    }
+    function bindMmdClicks(box, list){
+      var svg = box.querySelector("svg");
+      if (!svg) return;
+      function hitUC(target){
+        var g = target;
+        while (g && g !== svg){
+          var t = "";
+          try { t = g.textContent || ""; } catch (e) {}
+          var codes = list.filter(function(u){ return t.indexOf(u.no) >= 0; });
+          if (codes.length === 1) return codes[0];
+          g = g.parentNode;
+        }
+        return null;
+      }
+      svg.addEventListener("click", function(ev){
+        var u = hitUC(ev.target);
+        if (u){
+          ev.stopPropagation(); ev.preventDefault();
+          sel.mode = "detail"; sel.uc = u; sel.diagram = u.diagram;
+          renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
+        }
+      });
+      svg.addEventListener("mousemove", function(ev){
+        try { svg.style.cursor = hitUC(ev.target) ? "pointer" : "default"; } catch (e) {}
+      });
+    }
+    function renderUseCase(name){
+      var list = ucs.filter(function(u){ return u.diagram === name; });
+      var box = document.getElementById("ucSvg");
+      if (!box) return;
+      box.innerHTML = '<div class="seq-loading">正在绘制 UC 图…</div>';
+      loadMermaid().then(function(mmd){
+        var id = "ucm" + (++mmdSeq);
+        return mmd.render(id, buildMmdSource(name, list)).then(function(res){
+          box.innerHTML = (res && res.svg) ? res.svg : "";
+          bindMmdClicks(box, list);
+          var rel = document.getElementById("ucRel");
+          if (rel) rel.innerHTML = '<div class="uc-legend"><span class="lg"><i class="lg-act"></i>主执行者</span><span class="lg"><i class="lg-uc"></i>UC（点击看详情与时序图）</span><span class="lg"><i class="lg-ext"></i>«extend»</span></div>'
+            + '<div class="uc-hint">点击图中任一 UC 或左侧列表中的 UC，查看该 UC 的说明书、行为、接口与时序图。</div>';
+        });
+      }).catch(function(err){
+        try { drawDiagram(name); }
+        catch (e){ box.innerHTML = '<div class="seq-empty">UC 图渲染失败：' + esc((err && err.message) || err) + '</div>'; }
+      });
+    }
+
+    /* ---------- UC 图（自绘回退） ---------- */
+    function drawDiagram(name){
+      var list = ucs.filter(function(u){ return u.diagram === name; });
+      var byNo = {};
+      ucs.forEach(function(u){ byNo[u.no] = u; });
+      var mains = [], doms = [];
+      list.forEach(function(u){ if (mains.indexOf(u.main) < 0) mains.push(u.main); if (doms.indexOf(u.domain) < 0) doms.push(u.domain); });
       var W = 980;
       var rowH = 84, top = 70;
       var H = top + Math.max(list.length, mains.length) * rowH + 60;
       var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", style: "display:block;max-width:" + W + "px" }, document.getElementById("ucSvg"));
-
-      var actorX = 90, ucX = 600;
-      var actorY = {};
-      mains.forEach(function(m, i){ actorY[m] = top + i * rowH + 20; });
-      var ucY = {};
-      list.forEach(function(u, i){ ucY[u.no] = top + i * rowH; });
-
-      // extend 连线（同域）
-      list.forEach(function(u){
-        u.ext.forEach(function(target){
-          var t = byNo[target];
-          if (!t || t.domain !== domain) return;
-          var x1 = ucX + 150, y1 = ucY[u.no] + 22, x2 = ucX + 150, y2 = ucY[t.no] + 22;
-          var mx = ucX + 210;
-          var d = "M " + x1 + " " + y1 + " C " + mx + " " + y1 + ", " + mx + " " + y2 + ", " + (ucX + 190) + " " + y2;
-          el("path", { d: d, fill: "none", stroke: "#A33B57", "stroke-width": 1.3, "stroke-dasharray": "5 4", "marker-end": "url(#arrow)" }, svg);
-          txt(svg, ucX + 218, (y1 + y2) / 2, "«extend»", 10.5, "#A33B57", "start", "600");
-        });
-      });
       var defs = el("defs", {}, svg);
       var mk = el("marker", { id: "arrow", markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: "auto" }, defs);
       el("path", { d: "M0,0 L8,4 L0,8 Z", fill: "#A33B57" }, mk);
 
-      // 主执行者
+      var actorX = 90, ucX = 600;
+      var actorY = {}, ucY = {};
+      mains.forEach(function(m, i){ actorY[m] = top + i * rowH + 20; });
+      list.forEach(function(u, i){ ucY[u.no] = top + i * rowH; });
+
+      list.forEach(function(u){
+        u.ext.forEach(function(target){
+          var t = byNo[target];
+          if (!t || t.diagram !== name) return;
+          var y1 = ucY[u.no] + 22, y2 = ucY[t.no] + 22;
+          var mx = ucX + 210;
+          var d = "M " + (ucX + 150) + " " + y1 + " C " + mx + " " + y1 + ", " + mx + " " + y2 + ", " + (ucX + 190) + " " + y2;
+          el("path", { d: d, fill: "none", stroke: "#A33B57", "stroke-width": 1.3, "stroke-dasharray": "5 4", "marker-end": "url(#arrow)" }, svg);
+          txt(svg, ucX + 218, (y1 + y2) / 2, "«extend»", 10.5, "#A33B57", "start", "600");
+        });
+      });
+
       mains.forEach(function(m){
         var y = actorY[m];
         el("circle", { cx: actorX, cy: y - 20, r: 8, fill: "#fff", stroke: "#42469A", "stroke-width": 1.6 }, svg);
@@ -231,55 +490,31 @@
         txt(svg, actorX, y + 36, m, 12.5, "#2a2f6b", "middle", "700");
       });
 
-      // 连线：主执行者 → UC
       list.forEach(function(u){
         var y1 = actorY[u.main] + 4, y2 = ucY[u.no] + 22;
         el("line", { x1: actorX + 12, y1: y1, x2: ucX - 156, y2: y2, stroke: "#9AA7C7", "stroke-width": 1.2 }, svg);
       });
 
-      // UC 节点（椭圆）与相关方
       list.forEach(function(u){
         var y = ucY[u.no];
-        el("ellipse", { cx: ucX, cy: y + 22, rx: 158, ry: 27, fill: "#F6F7FE", stroke: "#42469A", "stroke-width": 1.4 }, svg);
-        txt(svg, ucX, y + 15, u.no + " " + u.name, 12, "#22304a", "middle", "700");
-        if (u.related.length) txt(svg, ucX, y + 32, "相关方：" + u.related.join("、").slice(0, 30), 10, "#7a8396", "middle", "400");
-        txt(svg, ucX - 168, y + 26, "«include»", 0, "none", "start", "400");
+        var g = el("g", { style: "cursor:pointer" }, svg);
+        el("ellipse", { cx: ucX, cy: y + 22, rx: 158, ry: 27, fill: "#F6F7FE", stroke: "#42469A", "stroke-width": 1.4 }, g);
+        txt(g, ucX, y + 15, u.no + " " + u.name, 12, "#22304a", "middle", "700");
+        if (u.related.length) txt(g, ucX, y + 32, "相关方：" + u.related.join("、").slice(0, 30), 10, "#7a8396", "middle", "400");
+        g.onclick = function(){ sel.mode = "detail"; sel.uc = u; sel.diagram = u.diagram; renderChips(); renderList(document.getElementById("ucSearch").value); renderMain(); };
       });
 
-      // 跨域 extend 列表
       var cross = [];
-      list.forEach(function(u){ u.ext.forEach(function(t){ var x = byNo[t]; if (x && x.domain !== domain) cross.push(u.no + " → " + t + "（" + x.domain + "）"); }); });
+      list.forEach(function(u){ u.ext.forEach(function(t){ var x = byNo[t]; if (x && x.diagram !== name) cross.push(u.no + " → " + t + "（" + x.diagram + "）"); }); });
       var rel = document.getElementById("ucRel");
       if (rel){
-        rel.innerHTML = (cross.length ? '<div class="cross-ext"><b>跨域 extend</b>：' + esc(cross.join("；")) + '</div>' : '')
-          + '<div class="uc-legend"><span class="lg"><i class="lg-act"></i>主执行者</span><span class="lg"><i class="lg-uc"></i>UC</span><span class="lg"><i class="lg-ext"></i>同域 extend</span></div>';
+        rel.innerHTML = (cross.length ? '<div class="cross-ext"><b>跨图 extend</b>：' + esc(cross.join("；")) + '</div>' : '')
+          + '<div class="uc-legend"><span class="lg"><i class="lg-act"></i>主执行者</span><span class="lg"><i class="lg-uc"></i>UC（点击看详情与时序图）</span><span class="lg"><i class="lg-ext"></i>同图 extend</span></div>'
+          + '<div class="uc-hint">点击任一 UC 或左侧列表中的 UC，查看该 UC 的说明书、行为、接口与时序图。</div>';
       }
     }
 
-    function drawUCInfo(u){
-      var rel = document.getElementById("ucRel");
-      if (!rel) return;
-      var html = '<div class="uc-detail"><div class="ud-h"><span class="uc-code">' + esc(u.no) + '</span> ' + esc(u.name) + '</div>'
-        + '<div class="ud-row"><b>主执行者</b>：' + esc(u.main) + '</div>'
-        + '<div class="ud-row"><b>相关方</b>：' + (u.related.length ? esc(u.related.join("、")) : "无") + '</div>'
-        + (u.ext.length ? '<div class="ud-row"><b>转出</b>：' + esc(u.ext.join("、")) + '</div>' : '')
-        + (u.brief ? '<div class="ud-row"><b>正常结果</b>：' + esc(u.brief) + '</div>' : '')
-        + '<button class="uc-open" data-id="' + u.id + '">打开记录视图</button>'
-        + '</div>';
-      rel.innerHTML = html + rel.innerHTML;
-      var btn = rel.querySelector(".uc-open");
-      if (btn) btn.onclick = function(){
-        try {
-          var sdk = api.sdk || window.BlockBitable;
-          var ui = sdk && sdk.bitable && sdk.bitable.ui;
-          if (ui && ui.showRecordDetailDialog){
-            Promise.resolve(ui.showRecordDetailDialog({ tableId: "tbl2gY1r6Cr736X2", recordId: btn.getAttribute("data-id") })).catch(function(){});
-          }
-        } catch (e){}
-      };
-    }
-
-    renderDomains();
+    renderChips();
     renderList("");
     renderMain();
     if (typeof strip === "function") strip("v" + VER);
