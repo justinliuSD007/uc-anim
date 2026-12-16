@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.19";
+  var VER = "0.9.22";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, if: {}, t4: null, srcField: null };
@@ -354,7 +354,6 @@
         + '<div class="tcard ' + (n.level === "一级功能" ? "lv1" : "lv2") + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + draggable + droppable + '>' 
         + '<div class="tline">' + chev + '<span class="tcode">' + esc(n.code) + '</span><span class="tname">' + esc(n.name) + '</span>'
         + '<span class="tbadges">' + badges.join("") + '</span></div>'
-        + (dom || n.beh.ucs.length ? '<div class="tmeta">' + dom + ucChips(n.beh.ucs) + '</div>' : '')
         + '</div>'
         + (n.children.length ? '<div class="tchildren" data-kids="' + n.id + '"' + (isCol ? ' style="display:none"' : '') + '>'
             + n.children.map(function(c){ return nodeHtml(c, depth + 1); }).join("") + '</div>' : '')
@@ -362,6 +361,7 @@
     }
 
     function render(keyword, onlyGap){
+      if (typeof hideHover === "function") hideHover();
       var kw = (keyword || "").trim().toLowerCase();
       function match(n){
         if (onlyGap && !n.gaps.length) return false;
@@ -384,7 +384,7 @@
       bind();
     }
 
-    var hoverTimer = null, hideTimer = null;
+    var hoverTimer = null, hideTimer = null, hoverCard = null, hoverShown = false;
     function ucStats(n){
       var map = {};
       function add(u, key){
@@ -397,16 +397,28 @@
       return Object.keys(map).map(function(k){ return map[k]; });
     }
     function hideHover(){
+      hoverShown = false;
+      hoverCard = null;
       var h = document.getElementById("funcHover");
       if (h) h.style.display = "none";
     }
     function hideHoverSoon(){
       clearTimeout(hideTimer);
-      hideTimer = setTimeout(hideHover, 160);
+      hideTimer = setTimeout(function(){
+        var h = document.getElementById("funcHover");
+        if (h && h.matches && h.matches(":hover")) return;      // 鼠标进入浮层：保留
+        if (hoverCard && hoverCard.matches && hoverCard.matches(":hover")) return; // 鼠标仍在卡片上
+        hideHover();
+      }, 220);
     }
     function scheduleHover(card){
       clearTimeout(hoverTimer); clearTimeout(hideTimer);
-      hoverTimer = setTimeout(function(){ showHover(card); }, 320);
+      hoverCard = card;
+      hoverTimer = setTimeout(function(){
+        // 计时到点时再确认一次鼠标是否还在卡片上，避免"人已移走仍弹出"
+        if (!hoverCard || !hoverCard.matches || !hoverCard.matches(":hover")){ hoverCard = null; return; }
+        showHover(hoverCard);
+      }, 300);
     }
     function showHover(card){
       var id = card.getAttribute("data-id");
@@ -453,6 +465,7 @@
         + '<div class="fh-sub">产品特性域与 UC（' + domOrder.length + ' 个域 / ' + stats.length + ' 个 UC）</div>'
         + (domHtml || '<div class="fh-empty">暂无关联 UC</div>');
       h.style.display = "block";
+      hoverShown = true;
       var r = card.getBoundingClientRect();
       var hw = h.offsetWidth, hh = h.offsetHeight;
       var x = r.right + 10, y = r.top - 6;
@@ -501,7 +514,7 @@
       });
       body.querySelectorAll(".tcard").forEach(function(card){
         card.onmouseenter = function(){ scheduleHover(card); };
-        card.onmouseleave = function(){ hideHoverSoon(); };
+        card.onmouseleave = function(){ clearTimeout(hoverTimer); hideHoverSoon(); };
       });
       body.querySelectorAll(".tcar").forEach(function(car){
         car.onclick = function(e){
@@ -791,6 +804,15 @@
     var onlyGap = false;
     render("", false);
     body.addEventListener("scroll", hideHover);
+    if (window.__hoverMoveHandler) document.removeEventListener("mousemove", window.__hoverMoveHandler);
+    window.__hoverMoveHandler = function(e){
+      if (!hoverShown) return;
+      var t = e.target;
+      if (t && t.closest && (t.closest(".tcard") || t.closest("#funcHover"))) return;
+      clearTimeout(hoverTimer);
+      hideHoverSoon();
+    };
+    document.addEventListener("mousemove", window.__hoverMoveHandler);
     // UC 标签/标题点击：走记录视图
     if (window.__ucClickHandler) document.removeEventListener("click", window.__ucClickHandler, true);
     window.__ucClickHandler = function(e){
