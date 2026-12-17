@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
@@ -146,7 +146,9 @@
   .uc-item-m{font-size:11px;color:#8a919c;margin-top:2px}
   .uc-code{font-family:Consolas,Menlo,monospace;color:#42469A;font-size:11.5px;font-weight:700}
   .uc-stage{padding:14px 20px 40px;overflow:auto;height:100%}
-  .uc-stage-head{font-size:14px;font-weight:700;color:#1f2328;margin:4px 0 12px}
+  .uc-stage-head{display:flex;align-items:center;font-size:14px;font-weight:700;color:#1f2328;margin:4px 0 12px}
+  .uc-back{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-right:8px;padding:0;border:1px solid #E3E6EB;border-radius:6px;background:#fff;color:#42469A;font-size:15px;font-weight:600;line-height:1;cursor:pointer;flex:none}
+  .uc-back:hover{background:#F3F4FB;border-color:#C9CDE8}
   .ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
   .ov-card{border:1px solid #E3E6EB;border-radius:10px;padding:10px 12px;background:#fff}
   .ov-h{font-size:13px;font-weight:700;color:#2a2f6b;margin-bottom:4px}
@@ -303,6 +305,7 @@
   .ucp-seq{position:relative;cursor:grab}
   .ucp-follow{position:absolute;right:10px;bottom:8px;font-size:11.5px;border:1px solid #C9D2E6;background:#fff;color:#2F4F9E;border-radius:14px;padding:3px 10px;cursor:pointer;box-shadow:0 2px 8px rgba(20,30,60,.12)}
   .ucp-follow:hover{background:#F1F3FC}
+  .lg-inc{background:#1D4ED8}
 </style>
 </head>
 <body>
@@ -354,7 +357,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.35";
+const VER = "0.9.48";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -643,3 +646,12 @@ boot();
 </script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
