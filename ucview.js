@@ -2,7 +2,10 @@
 (function(){
   var NS = "http://www.w3.org/2000/svg";
   var T4 = "tbl2gY1r6Cr736X2";
+  var APP_TOKEN = "KtljbY9iSaTNi6sEAQOcOsURnlc";
   var t4Handle = null, srcFieldId = null, F = {};
+  var activeViewId = null, refreshTimer = null;
+  var playBreak = {};   // 断点续播：按 UC 记最后结束的步骤；仅存内存，刷新页面即清空
 
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
   function el(tag, attrs, parent){
@@ -123,6 +126,13 @@
     ucs.forEach(function(u){ if (diagrams.indexOf(u.diagram) < 0) diagrams.push(u.diagram); });
     diagrams.sort();
     var sel = { mode: "overview", diagram: null, uc: null };
+    try {
+      if (api.base && api.base.getActiveView){
+        Promise.resolve(api.base.getActiveView()).then(function(v){
+          if (v) activeViewId = v.id || v.viewId || v.viewID || null;
+        }).catch(function(){});
+      }
+    } catch (e){}
 
     var side = document.getElementById("side"), stage = document.getElementById("stage");
     document.getElementById("graph").style.display = "none";
@@ -179,6 +189,11 @@
           body.querySelectorAll(".uc-item").forEach(function(x){ x.classList.toggle("on", x === el2); });
           renderChips(); renderMain();
         };
+        el2.oncontextmenu = function(ev){
+          ev.preventDefault(); ev.stopPropagation();
+          var u = findUC(el2.getAttribute("data-id"));
+          if (u) showMenu(ev.clientX, ev.clientY, u);
+        };
       });
     }
 
@@ -219,6 +234,11 @@
           sel.mode = "detail"; sel.uc = u; sel.diagram = u.diagram;
           renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
         };
+        el2.oncontextmenu = function(ev){
+          ev.preventDefault(); ev.stopPropagation();
+          var u = findUC(el2.getAttribute("data-uc"));
+          if (u) showMenu(ev.clientX, ev.clientY, u);
+        };
       });
     }
 
@@ -231,8 +251,13 @@
         var isLink = f.type === 18 || f.type === 21;
         var content;
         if (isLink){
-          content = vals.length
-            ? vals.map(function(t){ return '<span class="uc-tag">' + esc(t) + '</span>'; }).join("")
+          // 一项一行：有的字段把多个名称用逗号串在一个 text 里，这里拆开
+          var items = [];
+          vals.forEach(function(t){
+            String(t).split(/[,，]/).forEach(function(x){ x = x.trim(); if (x) items.push(x); });
+          });
+          content = items.length
+            ? items.map(function(t){ return '<div class="ud-item">' + esc(t) + '</div>'; }).join("")
             : '<span class="ud-empty">—</span>';
         } else {
           var v = plain(rec, f).trim();
@@ -282,7 +307,10 @@
         + '<div class="ud-actions"><button id="udBack" class="uc-btn ghost">← 返回 UC 图</button>'
         + '<button id="udRec" class="uc-btn">打开飞书记录</button></div></div>'
         + secHtml
-        + '<div class="ud-seq"><div class="ud-sh">时序图</div><div id="udSeq"></div></div>'
+        + '<div class="ud-seq"><div class="ud-sh ud-seq-head"><span>时序图</span><span class="ud-seq-acts"><button class="mini-edit" id="seqPlay">' + (playBreak[u.id] != null ? "▶ 断点续播" : "▶ 开始播放") + '</button><button class="mini-edit" id="seqEdit">编辑时序图源码</button></span></div>'
+        + '<div class="ed-form" id="seqForm"><textarea rows="10" id="seqTa" spellcheck="false">' + esc(plain(rec, findField("时序图源码"))) + '</textarea>'
+        + '<div class="ed-acts"><button class="ed-save" id="seqSave">保存并重绘</button><button class="ed-cancel" id="seqCancel">取消</button></div></div>'
+        + '<div id="udSeq"></div><div id="udPlay" style="display:none"></div></div>'
         + '</div>';
     }
 
@@ -301,7 +329,28 @@
           if (ui && ui.showRecordDetailDialog) Promise.resolve(ui.showRecordDetailDialog({ tableId: T4, recordId: u.id })).catch(function(){});
         } catch (e){}
       };
-      st.querySelectorAll(".mini-edit").forEach(function(btn){
+      var seqPlay = document.getElementById("seqPlay");
+      if (seqPlay) seqPlay.onclick = function(){
+        var src = plain(u.rec, findField("时序图源码"));
+        startPlayer(u, src);
+      };
+      var seqEdit = document.getElementById("seqEdit");
+      if (seqEdit) seqEdit.onclick = function(){
+        var f = document.getElementById("seqForm"); if (f) f.style.display = "block";
+        seqEdit.style.display = "none";
+        var ta = document.getElementById("seqTa"); if (ta) ta.focus();
+      };
+      var seqCancel = document.getElementById("seqCancel");
+      if (seqCancel) seqCancel.onclick = function(){
+        var f = document.getElementById("seqForm"); if (f) f.style.display = "none";
+        if (seqEdit) seqEdit.style.display = "";
+      };
+      var seqSave = document.getElementById("seqSave");
+      if (seqSave) seqSave.onclick = function(){
+        var ta = document.getElementById("seqTa");
+        saveSource(u, ta ? ta.value : "");
+      };
+      st.querySelectorAll(".ud-field .mini-edit").forEach(function(btn){
         btn.onclick = function(){
           var sec = btn.closest(".ud-field");
           sec.querySelector(".ed-view").style.display = "none";
@@ -347,6 +396,167 @@
       });
     }
 
+    function saveSource(u, val){
+      var f = findField("时序图源码");
+      if (!f || !api.table || !api.table.setCellValue){
+        if (typeof toast === "function") toast("当前环境不支持写入", true);
+        return;
+      }
+      api.table.setCellValue(f.id, u.id, val).then(function(res){
+        if (res === false) throw new Error("返回 false");
+        return freshRecord(u);
+      }).then(function(rec){
+        if (rec) u.rec = rec;
+        var now = plain(rec, f);
+        if ((now || "") !== (val || "")) throw new Error("回读内容不一致");
+        delete playBreak[u.id];
+        if (typeof toast === "function") toast("时序图源码已保存，正在重绘", false);
+        renderList(document.getElementById("ucSearch").value);
+        renderDetail(u);
+      }).catch(function(err){
+        if (typeof toast === "function") toast("保存失败：" + ((err && err.message) || err), true);
+      });
+    }
+
+    /* ---------- 记录链接 / 右键评论 ---------- */
+    function recordUrl(u){
+      var p = null;
+      try {
+        var sdk = api.sdk || window.BlockBitable;
+        var br = sdk && sdk.bitable && sdk.bitable.bridge;
+        if (br && br.getBitableUrl && activeViewId){
+          p = Promise.resolve(br.getBitableUrl({ tableId: T4, viewId: activeViewId, recordId: u.id })).catch(function(){ return null; });
+        }
+      } catch (e) {}
+      return Promise.resolve(p).then(function(url){
+        if (url) return url;
+        var host = location.hostname || "govy.feishu.cn";
+        return "https://" + host + "/base/" + APP_TOKEN + "?table=" + T4 + "&record=" + u.id + (activeViewId ? "&view=" + activeViewId : "");
+      });
+    }
+    function copyText(txt){
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(txt).then(function(){ return true; }).catch(function(){ return false; });
+      } catch (e) {}
+      return Promise.resolve(false);
+    }
+    function openUrl(url){
+      var w = null;
+      try { w = window.open(url, "_blank"); } catch (e) {}
+      if (!w){ copyText(url).then(function(){ if (typeof toast === "function") toast("已复制记录链接，请在浏览器打开后评论", false); }); }
+    }
+    function openRecordCard(u){
+      recordUrl(u).then(function(url){ openUrl(url); });
+    }
+    function openRecordDetail(u){
+      try {
+        var sdk = api.sdk || window.BlockBitable;
+        var ui = sdk && sdk.bitable && sdk.bitable.ui;
+        if (ui && ui.showRecordDetailDialog) Promise.resolve(ui.showRecordDetailDialog({ tableId: T4, recordId: u.id })).catch(function(){});
+      } catch (e){}
+    }
+    var menuEl = null;
+    function hideMenu(){
+      if (menuEl){ menuEl.style.display = "none"; }
+    }
+    function showMenu(x, y, u){
+      if (!menuEl){
+        menuEl = document.createElement("div");
+        menuEl.id = "ucMenu";
+        document.body.appendChild(menuEl);
+        document.addEventListener("click", hideMenu);
+        document.addEventListener("keydown", function(e){ if (e.key === "Escape") hideMenu(); });
+        window.addEventListener("blur", hideMenu);
+      }
+      menuEl.innerHTML = '<div class="um-title">' + esc(u.no + " " + u.name) + '</div>'
+        + '<div class="um-item" data-act="comment">💬 评论（打开记录卡片 · 评论 Tab）</div>'
+        + '<div class="um-item" data-act="record">📄 打开记录详情</div>'
+        + '<div class="um-item" data-act="copy">🔗 复制记录链接</div>';
+      menuEl.style.display = "block";
+      var w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+      menuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + "px";
+      menuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + "px";
+      menuEl.querySelectorAll(".um-item").forEach(function(it){
+        it.onclick = function(ev){
+          ev.stopPropagation();
+          var act = it.getAttribute("data-act");
+          hideMenu();
+          if (act === "comment") openRecordCard(u);
+          else if (act === "record") openRecordDetail(u);
+          else if (act === "copy") recordUrl(u).then(function(url){ return copyText(url).then(function(ok){ if (typeof toast === "function") toast(ok ? "已复制记录链接" : "复制失败，请手动复制：" + url, !ok); }); });
+        };
+      });
+    }
+    function bindContextMenus(scope){
+      scope.querySelectorAll("[data-uc], [data-id]").forEach(function(el2){
+        if (!el2.classList.contains("uc-item") && !el2.classList.contains("ov-ucs") && !el2.classList.contains("uc-node")) return;
+      });
+      scope.querySelectorAll(".uc-item").forEach(function(el2){
+        el2.oncontextmenu = function(ev){
+          ev.preventDefault(); ev.stopPropagation();
+          var u = findUC(el2.getAttribute("data-id")); if (u) showMenu(ev.clientX, ev.clientY, u);
+        };
+      });
+    }
+    function registerDataChange(){
+      try {
+        var sdk = api.sdk || window.BlockBitable;
+        var br = sdk && sdk.bitable && sdk.bitable.bridge;
+        if (!br || !br.onDataChange) return;
+        br.onDataChange(function(){
+          if (sel.mode !== "detail" || !sel.uc) return;
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(function(){
+            var u = sel.uc;
+            freshRecord(u).then(function(rec){
+              if (!rec || !sel.uc || sel.uc.id !== u.id) return;
+              var changed = JSON.stringify(rec.fields) !== JSON.stringify((u.rec && u.rec.fields) || {});
+              u.rec = rec;
+              if (changed){
+                u.main = parseSrc(plain(rec, findField("时序图源码"))).main || u.main;
+                renderDetail(u);
+              }
+            }).catch(function(){});
+          }, 600);
+        });
+      } catch (e) {}
+    }
+
+    function startPlayer(u, src){
+      var box = document.getElementById("udPlay");
+      var seqStatic = document.getElementById("udSeq");
+      var seqPlay = document.getElementById("seqPlay");
+      if (!box) return;
+      if (!window.UcPlay){
+        if (typeof toast === "function") toast("播放器未加载", true);
+        return;
+      }
+      var bp = (playBreak[u.id] != null) ? playBreak[u.id] : null;
+      var resumeAt = bp && typeof bp === "object" ? bp.step : bp;
+      var resumeSpeed = bp && typeof bp === "object" ? bp.speed : 1;
+      if (seqStatic) seqStatic.style.display = "none";
+      box.style.display = "block";
+      if (seqPlay) seqPlay.style.display = "none";
+      window.UcPlay.mount(box, src || "", {
+        resumeAt: resumeAt,
+        speed: resumeSpeed || 1,
+        onEnd: function(step, speed){
+          playBreak[u.id] = { step: step, speed: speed || 1 };
+          if (typeof toast === "function") toast("已结束播放，可点「断点续播」继续", false);
+        },
+        onClose: function(){
+          box.style.display = "none";
+          box.innerHTML = "";
+          if (seqStatic) seqStatic.style.display = "";
+          if (seqPlay){
+            seqPlay.style.display = "";
+            seqPlay.textContent = (playBreak[u.id] != null ? "▶ 断点续播" : "▶ 开始播放");
+          }
+        }
+      });
+      try { box.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e){}
+    }
+
     function loadSeq(u, rec){
       var box = document.getElementById("udSeq");
       if (!box) return;
@@ -367,7 +577,7 @@
         s.onload = function(){
           try {
             if (!window.mermaid) return reject(new Error("mermaid 未就绪"));
-            window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose" });
+            window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose", usecase: { useMaxWidth: false } });
             resolve(window.mermaid);
           } catch (e){ reject(e); }
         };
@@ -381,7 +591,7 @@
     function buildMmdSource(name, list){
       var byNo = {};
       ucs.forEach(function(u){ byNo[u.no] = u; });
-      var actorIds = {}, src = ["usecase-beta", "direction LR"];
+      var actorIds = {}, src = ["usecase-beta", "direction TD"];
       list.forEach(function(u){
         if (!actorIds[u.main]) actorIds[u.main] = "A" + (Object.keys(actorIds).length + 1);
       });
@@ -427,6 +637,10 @@
       svg.addEventListener("mousemove", function(ev){
         try { svg.style.cursor = hitUC(ev.target) ? "pointer" : "default"; } catch (e) {}
       });
+      svg.addEventListener("contextmenu", function(ev){
+        var u = hitUC(ev.target);
+        if (u){ ev.preventDefault(); ev.stopPropagation(); showMenu(ev.clientX, ev.clientY, u); }
+      });
     }
     function renderUseCase(name){
       var list = ucs.filter(function(u){ return u.diagram === name; });
@@ -437,6 +651,7 @@
         var id = "ucm" + (++mmdSeq);
         return mmd.render(id, buildMmdSource(name, list)).then(function(res){
           box.innerHTML = (res && res.svg) ? res.svg : "";
+          box.scrollLeft = 0; box.scrollTop = 0;
           bindMmdClicks(box, list);
           var rel = document.getElementById("ucRel");
           if (rel) rel.innerHTML = '<div class="uc-legend"><span class="lg"><i class="lg-act"></i>主执行者</span><span class="lg"><i class="lg-uc"></i>UC（点击看详情与时序图）</span><span class="lg"><i class="lg-ext"></i>«extend»</span></div>'
@@ -517,6 +732,7 @@
     renderChips();
     renderList("");
     renderMain();
+    registerDataChange();
     if (typeof strip === "function") strip("v" + VER);
   };
 })();
