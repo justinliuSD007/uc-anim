@@ -44,8 +44,8 @@
     return out.filter(Boolean);
   }
   function parseSrc(src){
-    var main = "", related = [], ext = [];
-    if (!src) return { main: main, related: related, ext: ext };
+    var main = "", related = [], ext = [], inc = [];
+    if (!src) return { main: main, related: related, ext: ext, inc: inc };
     var lines = src.split("\n"), curBox = "";
     lines.forEach(function(raw){
       var s = raw.trim();
@@ -60,9 +60,11 @@
       if (s === "end"){ curBox = ""; return; }
       var m = s.match(/转\s*(UC-\d{2})/g);
       if (m) m.forEach(function(x){ var c = x.replace(/转\s*/, ""); if (ext.indexOf(c) < 0) ext.push(c); });
+      var mi = s.match(/(?:include|包含)\s*[：:]?\s*(UC-\d{2})/gi);
+      if (mi) mi.forEach(function(x){ var c = (x.match(/UC-\d{2}/) || [""])[0]; if (c && inc.indexOf(c) < 0) inc.push(c); });
     });
     related = related.filter(function(x, i, a){ return a.indexOf(x) === i; });
-    return { main: main, related: related, ext: ext };
+    return { main: main, related: related, ext: ext, inc: inc };
   }
 
   var FIELDS = [
@@ -97,7 +99,7 @@
         name: plain(r, fName).trim(),
         brief: plain(r, fBrief).trim(),
         domain: dom, diagram: map || dom,
-        main: p.main || "未标明", related: p.related, ext: p.ext
+        main: p.main || "未标明", related: p.related, ext: p.ext, inc: p.inc || []
       };
     }).filter(function(x){ return x.no; }).sort(function(a, b){ return a.no < b.no ? -1 : 1; });
   }
@@ -197,10 +199,25 @@
       });
     }
 
+    function goBack(){
+      if (sel.mode === "detail"){
+        sel.mode = "diagram"; sel.diagram = (sel.uc && sel.uc.diagram) || sel.diagram; sel.uc = null;
+      } else if (sel.mode === "diagram"){
+        sel.mode = "overview"; sel.uc = null;
+      } else return;
+      renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
+    }
+
     function renderMain(){
       var st = document.getElementById("ucStage");
       if (sel.mode === "overview"){ st.innerHTML = overviewHtml(); bindOverview(); return; }
-      if (sel.mode === "diagram"){ st.innerHTML = '<div class="uc-stage-head">' + esc(sel.diagram) + ' · UC 图</div><div id="ucSvg"></div><div id="ucRel"></div>'; renderUseCase(sel.diagram); return; }
+      if (sel.mode === "diagram"){
+        st.innerHTML = '<div class="uc-stage-head"><button class="uc-back" id="ucBack" title="返回上一级" aria-label="返回上一级">←</button><span>' + esc(sel.diagram) + ' · UC 图</span></div><div id="ucSvg"></div><div id="ucRel"></div>';
+        var bk = document.getElementById("ucBack");
+        if (bk) bk.onclick = goBack;
+        renderUseCase(sel.diagram);
+        return;
+      }
       renderDetail(sel.uc);
     }
 
@@ -302,7 +319,7 @@
         return '<div class="ud-sec"><div class="ud-sh">' + esc(title) + '</div><div class="ud-grid">' + rows + '</div></div>';
       }).join("");
       return '<div class="ud-wrap">'
-        + '<div class="ud-head"><div class="ud-title"><span class="uc-code">' + esc(u.no) + '</span> <b>' + esc(u.name) + '</b>'
+        + '<div class="ud-head"><div class="ud-title"><button class="uc-back" id="ucBackTop" title="返回上一级" aria-label="返回上一级">←</button><span class="uc-code">' + esc(u.no) + '</span> <b>' + esc(u.name) + '</b>'
         + (u.diagram ? ' <span class="dom">' + esc(u.diagram) + '</span>' : '') + '</div>'
         + '<div class="ud-actions"><button id="udBack" class="uc-btn ghost">← 返回 UC 图</button>'
         + '<button id="udRec" class="uc-btn">打开飞书记录</button></div></div>'
@@ -317,10 +334,9 @@
     function bindDetail(u){
       var st = document.getElementById("ucStage");
       var back = document.getElementById("udBack");
-      if (back) back.onclick = function(){
-        sel.mode = "diagram"; sel.diagram = u.diagram; sel.uc = null;
-        renderChips(); renderList(document.getElementById("ucSearch").value); renderMain();
-      };
+      if (back) back.onclick = goBack;
+      var backTop = document.getElementById("ucBackTop");
+      if (backTop) backTop.onclick = goBack;
       var recBtn = document.getElementById("udRec");
       if (recBtn) recBtn.onclick = function(){
         try {
@@ -596,18 +612,25 @@
         if (!actorIds[u.main]) actorIds[u.main] = "A" + (Object.keys(actorIds).length + 1);
       });
       Object.keys(actorIds).forEach(function(m){ src.push("actor " + actorIds[m] + "(" + lbl(m) + ")"); });
-      src.push("systemBoundary b1[" + lbl(name) + "]");
-      list.forEach(function(u){ src.push("  " + ucId(u.no) + "(" + lbl(u.no + " " + u.name) + ")"); });
-      src.push("end");
+      list.forEach(function(u){ src.push(ucId(u.no) + "(" + lbl(u.no + " " + u.name) + ")"); });
       list.forEach(function(u){ src.push(actorIds[u.main] + " --> " + ucId(u.no)); });
       var seen = {};
       list.forEach(function(u){
         (u.ext || []).forEach(function(t){
           var x = byNo[t];
           if (!x || x.diagram !== name) return;
-          var key = u.no + ">" + t;
+          var key = "e:" + u.no + ">" + t;
           if (seen[key]) return; seen[key] = 1;
           src.push(ucId(u.no) + " ..> : extend " + ucId(t));
+        });
+      });
+      list.forEach(function(u){
+        (u.inc || []).forEach(function(t){
+          var x = byNo[t];
+          if (!x || x.diagram !== name) return;
+          var key = "i:" + u.no + ">" + t;
+          if (seen[key]) return; seen[key] = 1;
+          src.push(ucId(u.no) + " ..> : include " + ucId(t));
         });
       });
       return src.join("\n");
@@ -651,6 +674,18 @@
         var id = "ucm" + (++mmdSeq);
         return mmd.render(id, buildMmdSource(name, list)).then(function(res){
           box.innerHTML = (res && res.svg) ? res.svg : "";
+          var svgEl = box.querySelector("svg");
+          if (svgEl && svgEl.viewBox && svgEl.viewBox.baseVal && svgEl.viewBox.baseVal.width){
+            var vb = svgEl.viewBox.baseVal;
+            svgEl.setAttribute("width", vb.width);
+            svgEl.setAttribute("height", vb.height);
+            svgEl.style.width = vb.width + "px";
+            svgEl.style.height = vb.height + "px";
+            // 不超过原始尺寸：比容器窄就按原尺寸，比容器宽则等比缩到容器宽
+            svgEl.style.maxWidth = "100%";
+            svgEl.style.height = "auto";
+            svgEl.style.display = "block";
+          }
           box.scrollLeft = 0; box.scrollTop = 0;
           bindMmdClicks(box, list);
           var rel = document.getElementById("ucRel");
