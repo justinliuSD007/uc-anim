@@ -261,6 +261,48 @@
   .ud-link{color:#2F4F9E}
   .ud-seq{margin-top:16px;border-top:1px solid #E3E6EB;padding-top:10px}
   .ud-loading{color:#8a919c;padding:20px}
+
+  #ucSvg{overflow:auto;max-width:100%}
+  #ucSvg svg{display:block;max-width:none}
+
+  .ud-item{line-height:1.9;font-size:12.5px}
+
+  /* 右键菜单 */
+  #ucMenu{position:fixed;z-index:200;display:none;min-width:230px;background:#fff;border:1px solid #D9DEE8;border-radius:10px;box-shadow:0 8px 28px rgba(20,30,60,.18);padding:6px 0;font-size:12.5px}
+  #ucMenu .um-title{padding:5px 12px 6px;font-size:11.5px;color:#8a919c;border-bottom:1px solid #EEF0F4;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+  #ucMenu .um-item{padding:6px 12px;cursor:pointer;color:#1f2328;white-space:nowrap}
+  #ucMenu .um-item:hover{background:#F1F3FC;color:#2F4F9E}
+  .ud-seq-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  #seqTa{width:100%;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.6}
+
+  /* UC 动画播放器 */
+  .ud-seq-acts{display:flex;gap:6px}
+  .ucp{margin-top:6px}
+  .ucp-seq{height:340px;border:1px solid #E3E6EB;border-radius:8px;overflow:hidden;background:#fff}
+  .ucp-seq svg{display:block;width:100%;height:100%}
+  .ucp-ctrl{display:flex;align-items:center;gap:8px;padding:8px 4px;flex-wrap:wrap}
+  .ucp-ctrl button{cursor:pointer;border:1px solid #D6D9E0;background:#fff;color:#2d3748;border-radius:6px;min-width:30px;height:28px;font-size:12.5px;padding:0 8px}
+  .ucp-ctrl button:hover{border-color:#42469A;color:#42469A}
+  .ucp-ctrl button.primary{background:#42469A;border-color:#42469A;color:#fff;min-width:84px}
+  .ucp-ctrl select{height:28px;border:1px solid #D6D9E0;border-radius:6px;font-size:12.5px;padding:0 4px}
+  .ucp-ctrl input[type=range]{flex:1;min-width:120px;height:6px;-webkit-appearance:none;appearance:none;background:#E6E9EF;border-radius:3px;outline:none}
+  .ucp-ctrl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#AB3E90;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+  .ucp-ctrl #ucpStepLabel{font-size:12px;color:#8a919c;min-width:56px;text-align:right}
+  .ucp-scene{height:420px;border:1px solid #E3E6EB;border-radius:8px;overflow:hidden;background:#FBFCFE;margin-top:4px}
+  .ucp-scene svg{display:block;width:100%;height:100%}
+  .ucp-foot{display:flex;align-items:center;gap:8px;padding:6px 6px 2px;font-size:12px;color:#3b4149;position:relative}
+  .ucp-foot .bar{position:absolute;left:0;top:6px;bottom:2px;width:4px;border-radius:2px;background:#8a919c}
+  .ucp-foot .tag{font-weight:700;font-size:12px;padding-left:8px}
+  .ucp-foot .tag.ACT{color:#1e6e3c} .ucp-foot .tag.IF{color:#1450a0}
+  .ucp-foot .detail{color:#3b4149;font-size:12.5px}
+  .ucp-foot .prog{margin-left:auto;color:#8a919c;font-size:11.5px}
+
+  .ucp.anim-only .ucp-seq{display:none}
+  .ucp.anim-only .ucp-scene{height:68vh}
+
+  .ucp-seq{position:relative;cursor:grab}
+  .ucp-follow{position:absolute;right:10px;bottom:8px;font-size:11.5px;border:1px solid #C9D2E6;background:#fff;color:#2F4F9E;border-radius:14px;padding:3px 10px;cursor:pointer;box-shadow:0 2px 8px rgba(20,30,60,.12)}
+  .ucp-follow:hover{background:#F1F3FC}
 </style>
 </head>
 <body>
@@ -285,6 +327,7 @@
 <script src="./seq.js"></script>
 <script src="./tree.js"></script>
 <script src="./ucview.js"></script>
+<script src="./ucplay.js"></script>
 <script>
 /* 消息嗅探：记录宿主与本页之间的所有 postMessage */
 window.__MSGS = [];
@@ -311,7 +354,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.25";
+const VER = "0.9.35";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
