@@ -112,7 +112,7 @@ foreach ($pl in $PLUGINS) {
     Copy-Item "$vendorSrc\*" "$($pl.dist)\vendor\" -Recurse -Force
     Write-Output ("  vendor 文件 " + (Get-ChildItem "$($pl.dist)\vendor" -Recurse -File).Count + " 个")
     if ($pl.key -eq "data") {
-      foreach ($extra in @("tree.js", "seq.js", "ucview.js")) {
+      foreach ($extra in @("tree.js", "seq.js", "ucview.js", "ucplay.js")) {
         $srcJs = Join-Path $root "web\$extra"
         if (Test-Path $srcJs) { Copy-Item $srcJs "$($pl.dist)\" -Force; Write-Output "  已附带 $extra" }
         else { Write-Output "  警告：web\$extra 不存在" }
