@@ -61,7 +61,7 @@
   #controls{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:nowrap;gap:8px;padding:6px 10px;background:#fff;border-top:1px solid var(--line)}
   #controls button{cursor:pointer;border:1px solid #d6d9e0;background:#fff;color:#2d3748;border-radius:6px;min-width:30px;height:28px;font-size:12.5px;padding:0 8px}
   #controls button:hover{border-color:var(--brand);color:var(--brand)}
-  #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:84px}
+  #controls button.primary{background:var(--brand);border-color:var(--brand);color:#fff;min-width:104px}
   #speed{height:30px;border:1px solid #d6d9e0;border-radius:6px;background:#fff;color:#2d3748;font-size:12.5px;padding:0 4px}
   #seek{flex:1;height:6px;-webkit-appearance:none;appearance:none;background:#e6e9ef;border-radius:3px;outline:none;min-width:120px}
   #seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--brand2);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
@@ -97,7 +97,7 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
-    <span id="ver" style="font-size:11px;color:#ffffffaa">v2026-12-03.4</span>
+    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.1.0</span>
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
@@ -114,10 +114,11 @@
   <div id="controls">
     <button id="restart" title="重播">↺</button>
     <button id="prev" title="上一步">◀</button>
-    <button id="play" class="primary">▶ 播放</button>
+    <button id="play" class="primary">▶ 开始播放</button>
     <button id="next" title="下一步">▶</button>
+    <button id="endplay" title="结束播放" style="display:none">✕ 结束播放</button>
     <select id="speed" title="播放倍速">
-      <option value="1">1X</option><option value="2">2X</option>
+      <option value="0.5">0.5X</option><option value="1">1X</option><option value="2">2X</option>
       <option value="4">4X</option><option value="8">8X</option><option value="16">16X</option>
     </select>
     <input id="seek" type="range" min="1" max="1" value="1" step="1" />
@@ -135,7 +136,7 @@
 <script src="./data/ucs.js"></script>
 <script>
 const DATA = window.UCS;
-const S = {uc:null, steps:[], parts:[], i:-1, playing:false, t0:0, speed:1};
+const S = {uc:null, steps:[], parts:[], i:-1, playing:false, t0:0, speed:1, bp:null};
 const STEP_MS = 1300;
 
 /* ---------- mermaid 解析 ---------- */
@@ -773,12 +774,13 @@ function showUnknown(){
 }
 
 /* ---------- 播放控制 ---------- */
-let raf=null, stepStart=0;
+let raf=null, stepStart=0, curP=0;
 function tick(ts){
   if(!S.playing) return;
   if(!stepStart) stepStart=ts;
   const dur=STEP_MS/S.speed;
   const p=Math.min(1,(ts-stepStart)/dur);
+  curP=p;
   drawScene(p);
   if(p>=1){
     if(S.i>=S.steps.length-1){ pause(); return; }
@@ -786,10 +788,28 @@ function tick(ts){
   }
   raf=requestAnimationFrame(tick);
 }
-function play(){ if(S.i>=S.steps.length-1) S.i=-1; S.playing=true; stepStart=0;
-  document.getElementById("play").textContent="❚❚ 暂停"; raf=requestAnimationFrame(tick); }
+function setPlayLabel(t){ const b=document.getElementById("play"); if(b) b.textContent=t; }
+function showEndBtn(on){ const e=document.getElementById("endplay"); if(e) e.style.display=on?"":"none"; }
+function reflectPlayLabel(){
+  if(S.playing) setPlayLabel("❚❚ 暂停播放");
+  else if(S.steps.length && S.i>=S.steps.length-1) setPlayLabel("▶ 重新播放");
+  else if(S.i>0) setPlayLabel("▶ 继续播放");
+  else setPlayLabel("▶ 开始播放");
+}
+function play(){
+  if(S.bp!==null && S.bp!==undefined && S.bp>=0 && S.bp<S.steps.length-1){ S.i=S.bp; }
+  if(S.i>=S.steps.length-1) S.i=-1;
+  S.playing=true; stepStart=0; S.bp=null;
+  setPlayLabel("❚❚ 暂停播放"); showEndBtn(true);
+  raf=requestAnimationFrame(tick);
+}
 function pause(){ S.playing=false; cancelAnimationFrame(raf);
-  document.getElementById("play").textContent="▶ 播放"; drawScene(1); }
+  reflectPlayLabel(); drawScene(1); }
+function endPlay(){
+  S.playing=false; cancelAnimationFrame(raf);
+  S.bp=S.i;
+  setPlayLabel("▶ 断点续播"); showEndBtn(false); drawScene(1);
+}
 function refresh(){
   S.off=null;
   renderLint();
@@ -805,7 +825,7 @@ function refresh(){
 function loadObject(u){
   if(!u || !u.mermaid) return;
   S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
-  S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
+  S.i=-1; S.playing=false; S.bp=null; setPlayLabel("▶ 开始播放"); showEndBtn(false);
   document.getElementById("title").textContent=`${u.uc} ${String(u.title||"").replace(/^UC-\d{2}\s*/,"")}`;
   if(S.steps.length){ S.i=0; }
   refresh();
@@ -819,7 +839,7 @@ window.addEventListener("message", (ev)=>{
 function loadUC(code){
   const u=DATA.ucs.find(x=>x.uc===code)||DATA.ucs[0];
   S.uc=u; const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
-  S.i=-1; S.playing=false; document.getElementById("play").textContent="▶ 播放";
+  S.i=-1; S.playing=false; S.bp=null; setPlayLabel("▶ 开始播放"); showEndBtn(false);
   document.getElementById("title").textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`;
   const b0=document.getElementById("srcBadge"); if(b0){ b0.textContent="内置快照"; b0.className=""; }
   const ds=document.getElementById("diagStrip");
@@ -856,8 +876,7 @@ function loadFromSource(mermaid, title, code){
   const u=ucFromSource(mermaid, title, code);
   S.uc=u;
   const parsed=parse(u.mermaid); S.parts=parsed.parts; S.steps=parsed.steps; S.boxes=parsed.boxes||[]; S.blocks=parsed.blocks||[]; S.unknown=parsed.unknown||[]; S.valid=validateMermaid(u.mermaid); S.unknown=parsed.unknown||[];
-  S.i=0; S.playing=false;
-  document.getElementById("play").textContent="▶ 播放";
+  S.i=0; S.playing=false; S.bp=null; setPlayLabel("▶ 开始播放"); showEndBtn(false);
   const tt=title||"当前记录";
   document.getElementById("title").textContent=(code && tt.indexOf(code)<0) ? (code+" "+tt) : tt;
   const pk=document.getElementById("picker"); if(pk) pk.style.display="none";
@@ -1042,10 +1061,14 @@ async function initBase(){
   DATA.ucs.forEach(u=>{ const o=document.createElement("option"); o.value=u.uc; o.textContent=`${u.uc} ${u.title.replace(/^UC-\d{2}\s*/,"")}`; picker.appendChild(o); });
   picker.onchange=()=>loadUC(picker.value);
   document.getElementById("play").onclick=()=>S.playing?pause():play();
+document.getElementById("endplay").onclick=endPlay;
   const seek=document.getElementById("seek");
   if(seek) seek.oninput=()=>{ pause(); S.i=Math.max(0,Math.min(S.steps.length-1,Number(seek.value)-1)); refresh(); };
   const spdSel=document.getElementById("speed");
-  if(spdSel) spdSel.onchange=()=>{ S.speed=Number(spdSel.value); };
+  if(spdSel) spdSel.onchange=()=>{
+    const sp=Number(spdSel.value)||1; S.speed=sp;
+    if(S.playing && curP>0){ stepStart = performance.now() - curP*(STEP_MS/sp); }
+  };
   document.getElementById("prev").onclick=()=>{ pause(); if(S.i>0){S.i--; refresh();} };
   document.getElementById("next").onclick=()=>{ pause(); if(S.i<S.steps.length-1){S.i++; refresh();} };
   document.getElementById("restart").onclick=()=>{ pause(); S.i=0; refresh(); };
