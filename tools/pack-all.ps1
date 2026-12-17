@@ -110,6 +110,17 @@ foreach ($pl in $PLUGINS) {
     if (Test-Path "$($pl.dist)\vendor") { Remove-Item "$($pl.dist)\vendor" -Recurse -Force }
     New-Item -ItemType Directory -Force -Path "$($pl.dist)\vendor" | Out-Null
     Copy-Item "$vendorSrc\*" "$($pl.dist)\vendor\" -Recurse -Force
+    # 记录视图不需要 mermaid / 数据视图脚本，剔除以减小包体积
+    if ($pl.key -eq "record") {
+      foreach ($rm in @("mermaid-bundle.js", "tree.js", "seq.js", "ucview.js", "ucplay.js")) {
+        $rp = Join-Path "$($pl.dist)\vendor" $rm
+        if (Test-Path $rp) { Remove-Item $rp -Force }
+      }
+      foreach ($rm2 in @("tree.js", "seq.js", "ucview.js", "ucplay.js")) {
+        $rp2 = Join-Path "$($pl.dist)" $rm2
+        if (Test-Path $rp2) { Remove-Item $rp2 -Force }
+      }
+    }
     Write-Output ("  vendor 文件 " + (Get-ChildItem "$($pl.dist)\vendor" -Recurse -File).Count + " 个")
     if ($pl.key -eq "data") {
       foreach ($extra in @("tree.js", "seq.js", "ucview.js", "ucplay.js")) {
