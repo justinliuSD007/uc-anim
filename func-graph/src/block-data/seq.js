@@ -68,6 +68,22 @@
     return { parts: parts, steps: steps, boxes: boxes, blocks: blocks, unknown: unknown };
   }
 
+  function measureW(str, fs){
+    var w = 0;
+    for (var i = 0; i < str.length; i++) w += str.charCodeAt(i) > 255 ? fs : fs * 0.56;
+    return w;
+  }
+  function wrapByW(str, fs, maxW){
+    var lines = [], cur = "", w = 0;
+    for (var i = 0; i < str.length; i++){
+      var ch = str.charAt(i), cw = ch.charCodeAt(0) > 255 ? fs : fs * 0.56;
+      if (w + cw > maxW && cur){ lines.push(cur); cur = ch; w = cw; }
+      else { cur += ch; w += cw; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
   var BOX_TINTS = [["#EEF2FC", "#B9C6E6"], ["#F3F0FA", "#C9BEE4"], ["#EDF6F4", "#AED4CC"], ["#FDF3EC", "#E5C4AC"]];
 
   /* 渲染整张时序图到 container（自动高度，不截断） */
@@ -78,15 +94,14 @@
       container.innerHTML = '<div class="seq-empty">该 UC 没有可解析的时序图源码</div>';
       return;
     }
-    var W = 940, L = 70, R = W - 70, TOP = 96, ROW = 44;
+    var cw = (container.parentNode && container.parentNode.clientWidth) || 0;
+    var narrow = cw && cw < 700;
+    var W = narrow ? 760 : 940, L = narrow ? 56 : 70, R = W - L, TOP = 96, ROW = 44;
     var n = P.parts.length;
     var slot = (R - L) / Math.max(n, 1), xs = {};
     P.parts.forEach(function(p, i){ xs[p.alias] = L + slot * (i + 0.5); });
     var H = TOP + P.steps.length * ROW + 46;
     var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", style: "display:block;max-width:" + W + "px;margin:0 auto" }, container);
-
-    var split = container.parentNode && container.parentNode.clientWidth < 700;
-    if (split){ W = 760; R = W - 56; L = 56; }
 
     P.boxes.forEach(function(b, bi){
       var mem = b.members.filter(function(a){ return xs[a] !== undefined; });
@@ -134,13 +149,40 @@
         el("circle", { cx: cx0 - 7, cy: y + 15, r: 9, fill: "#9aa3b2" }, svg);
         txt(svg, cx0 - 7, y + 19, String(st.num), 10, "#fff", "middle", "700");
         var lbl = (st.text || "") + (st.code ? "（" + st.code + "）" : "");
-        var est = lbl.length * 14 + 12;
-        var tx0 = cx0 + 7;
-        if (tx0 + est > W - 26) tx0 = Math.max(30, W - 26 - est - 6);
-        txt(svg, tx0, y - 8, lbl, 13.5, color, "start", "400");
+        var est = measureW(lbl, 13.5);
+        if (x1 === x2){
+          // 自调用：标签单行居中放在循环箭头正上方；超出画布边缘时向里收
+          var loopCx = x1 + 31;
+          var sxt = Math.round(loopCx - est / 2);
+          sxt = Math.max(8, Math.min(sxt, W - 20 - est));
+          if (est <= W - 28){
+            txt(svg, sxt, y - 8, lbl, 13.5, color, "start", "400");
+          } else {
+            var slines = wrapByW(lbl, 13.5, Math.max(120, W - 28));
+            slines.forEach(function(ln, k){
+              txt(svg, 8, y - 8 - (slines.length - 1 - k) * 16, ln, 13.5, color, "start", "400");
+            });
+          }
+        } else {
+          var tx0 = cx0 + 7;
+          if (tx0 + est > W - 20) tx0 = Math.max(Math.min(x1, x2) + 12, W - 20 - est);
+          var avail = W - 20 - tx0;
+          if (est <= avail) txt(svg, tx0, y - 8, lbl, 13.5, color, "start", "400");
+          else {
+            var lines = wrapByW(lbl, 13.5, Math.max(120, avail));
+            lines.forEach(function(ln, k){
+              txt(svg, tx0, y - 8 - (lines.length - 1 - k) * 16, ln, 13.5, color, "start", "400");
+            });
+          }
+        }
       } else if (st.kind === "note"){
         el("rect", { x: 56, y: y - 15, width: W - 112, height: 30, rx: 3, fill: "#FFFDF6", stroke: "#C9A227", "stroke-width": 1 }, svg);
-        txt(svg, 66, y + 5, "Note  " + st.text, 13, "#6b5a12", "start", "400");
+        var noteTxt = "Note  " + st.text;
+        var nfs = 13;
+        var nw = measureW(noteTxt, nfs);
+        var navail = W - 112 - 16;
+        if (nw > navail) nfs = Math.max(9.5, nfs * navail / nw);
+        txt(svg, 66, y + 5, noteTxt, nfs, "#6b5a12", "start", "400");
       }
     });
     return P;
