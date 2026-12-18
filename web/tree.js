@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.95";
+  var VER = "0.9.109";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -900,7 +900,7 @@
       Object.keys(edges).forEach(function(k){ var e = edges[k]; if (deg[e.from] != null) deg[e.from]++; if (deg[e.to] != null) deg[e.to]++; });
 
       // 布局：二级功能按连接数从中心向外排（块大小随连接数放大）；相关方单独抽到最外围（底部带）
-      var COLS = 5, SLOTW = 380, SLOTH = 200, PAD = 8;
+      var COLS = 5, SLOTW = 600, SLOTH = 400, PAD = 8;
       var fnRows = Math.ceil(fns.length / COLS), pRows = Math.ceil(parties.length / COLS);
       var rows = fnRows + pRows;
       var W = PAD * 2 + COLS * SLOTW, H = PAD * 2 + rows * SLOTH;
@@ -931,12 +931,16 @@
       var GS = 8;
       var GW = Math.ceil(W / GS), GH = Math.ceil(H / GS);
       var blocked = new Uint8Array(GW * GH), eUsed = new Set();
+      // 块位抖动：不强制对齐，打散后给布线腾出不同通道
+      var jseed = 7;
+      function jrnd(){ jseed = (jseed * 1103515245 + 12345) & 0x7fffffff; return jseed / 0x7fffffff; }
+      Object.keys(pos).forEach(function(code){ var p = pos[code]; var dx = Math.round((jrnd() - 0.5) * 120), dy = Math.round((jrnd() - 0.5) * 80); p.x += dx; p.y += dy; p.cx += dx; p.cy += dy; });
       Object.keys(pos).forEach(function(code){ var p = pos[code]; if (!p) return;
         var x0 = Math.max(0, Math.floor((p.x - 4) / GS)), x1 = Math.min(GW - 1, Math.floor((p.x + p.w + 4) / GS));
         var y0 = Math.max(0, Math.floor((p.y - 4) / GS)), y1 = Math.min(GH - 1, Math.floor((p.y + p.h + 4) / GS));
         for (var yy = y0; yy <= y1; yy++) for (var xx = x0; xx <= x1; xx++) blocked[yy * GW + xx] = 1;
       });
-      function astar(sx, sy, tx, ty){
+      function astar(sx, sy, tx, ty, relax){
         var N = GW * GH, INF = 1e12;
         var g = new Float32Array(N); g.fill(INF);
         var f = new Float32Array(N); f.fill(INF);
@@ -945,11 +949,12 @@
         var heap = [];
         function push(sc, idx){ heap.push([sc, idx]); var i = heap.length - 1; while (i > 0){ var q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; var t = heap[q]; heap[q] = heap[i]; heap[i] = t; i = q; } }
         function pop(){ var top = heap[0], last = heap.pop(); if (heap.length){ heap[0] = last; var i = 0; for (;;){ var l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; var t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m; } } return top; }
-        var sidx = sy * GW + sx, tidx = ty * GW + tx;
+        var sidx = sy * GW + sx, tidx = ty * GW + tx; var pops = 0;
         g[sidx] = 0; f[sidx] = (Math.abs(sx - tx) + Math.abs(sy - ty)) * 10; push(f[sidx], sidx);
         var nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
         while (heap.length){
-          var it = pop(), idx = it[1];
+          var it = pop(), idx = it[1]; pops++;
+          if (pops <= 3) (window.__dbgPop = window.__dbgPop || []).push({ idx: idx, tidx: tidx, f: it[0], fy: f[idx], g0: g[idx] });
           if (idx === tidx) break;
           if (it[0] > f[idx]) continue;
           var cx = idx % GW, cy = (idx / GW) | 0;
@@ -959,12 +964,14 @@
             var ni = ny * GW + nx;
             if (blocked[ni]) continue;
             var ek = idx < ni ? idx * 1000000 + ni : ni * 1000000 + idx;
-            if (eUsed.has(ek)) continue;
-            var nd = g[idx] + 10 + (ddir[idx] >= 0 && ddir[idx] !== d ? 50 : 0);
+            var uPen = 0;
+            if (eUsed.has(ek)){ if (!relax) continue; uPen = 300; }
+            var nd = g[idx] + 10 + uPen + (ddir[idx] >= 0 && ddir[idx] !== d ? 50 : 0);
             if (nd < g[ni]){ g[ni] = nd; ddir[ni] = d; prev[ni] = idx; f[ni] = nd + (Math.abs(nx - tx) + Math.abs(ny - ty)) * 10; push(f[ni], ni); }
           }
         }
-        if (g[tidx] >= INF) return null;
+        (window.__astStats = window.__astStats || []).push({ sidx: sidx, tidx: tidx, pops: pops, gt: g[tidx], pt: prev[tidx] });
+        if (prev[tidx] < 0 && tidx !== sidx) return null;
         var path = []; for (var cur = tidx; cur >= 0; cur = prev[cur]) path.push(cur); path.reverse(); return path;
       }
       function nearestFree(x, y){
@@ -990,7 +997,9 @@
         var ex = B.cx + (e.right ? -B.w / 2 - 10 : B.w / 2 + 10), ey = B.cy;
         var sc = nearestFree(sx, sy), tc = nearestFree(ex, ey);
         e.path = astar(sc[0], sc[1], tc[0], tc[1]);
-        if (!e.path){ e.path = [sc[1] * GW + sc[0], sc[1] * GW + sc[0]]; }
+        if (e.from === "A6-AF16-04" || e.from === "A6-AF03-08") { (window.__dbg = window.__dbg || []).push({ from: e.from, to: e.to, right: e.right, A: [A.cx, A.cy, A.w, A.h], B: [B.cx, B.cy, B.w, B.h], sx: sx, sy: sy, ex: ex, ey: ey, sc: sc, tc: tc, len: e.path ? e.path.length : -1 }); }
+        if (!e.path) e.path = astar(sc[0], sc[1], tc[0], tc[1], true);
+        if (!e.path){ e.path = []; var fcx = sc[0], fcy = sc[1]; e.path.push(fcy * GW + fcx); while (fcx !== tc[0]){ fcx += (tc[0] > fcx ? 1 : -1); e.path.push(fcy * GW + fcx); } while (fcy !== tc[1]){ fcy += (tc[1] > fcy ? 1 : -1); e.path.push(fcy * GW + fcx); } }
         for (var pi = 1; pi < e.path.length; pi++){ var a0 = e.path[pi - 1], b0 = e.path[pi]; eUsed.add(a0 < b0 ? a0 * 1000000 + b0 : b0 * 1000000 + a0); }
         e.sx = sc[0]; e.sy = sc[1];
       });
