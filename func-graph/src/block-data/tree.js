@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.82";
+  var VER = "0.9.95";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -884,8 +884,10 @@
         var dirs = String(it.dir || "").split("→").map(function(x){ return x.trim(); });
         var leftP = dirs[0] && dirs[0] !== "GAC-A6" ? shortP(dirs[0]) : "";
         var rightP = dirs[1] && dirs[1] !== "GAC-A6" ? shortP(dirs[1]) : "";
-        var froms = it.sendFns.length ? it.sendFns.map(function(t){ return String(t).split(" ")[0]; }) : (leftP ? [leftP] : (it.sendParties || []).map(shortP));
-        var tos = it.recvFns.length ? it.recvFns.map(function(t){ return String(t).split(" ")[0]; }) : (rightP ? [rightP] : (it.recvParties || []).map(shortP));
+        function sp(a){ var o = []; (a || []).forEach(function(t){ String(t || "").split(/[、,，]/).forEach(function(z){ z = z.trim(); if (z) o.push(z); }); }); return o; }
+        var sfn = sp(it.sendFns), rfn = sp(it.recvFns);
+        var froms = sfn.length ? sfn.map(function(t){ return t.split(" ")[0]; }) : (leftP ? [leftP] : sp(it.sendParties).map(shortP));
+        var tos = rfn.length ? rfn.map(function(t){ return t.split(" ")[0]; }) : (rightP ? [rightP] : sp(it.recvParties).map(shortP));
         froms.forEach(function(a){ tos.forEach(function(b){ if (!a || !b || a === b) return; var k = a + "|" + b; (edges[k] = edges[k] || { from: a, to: b, items: [] }).items.push(it); }); });
       });
       var fn = {}; list.forEach(function(x){ if (x.level === "二级功能") fn[x.code] = x; });
@@ -898,7 +900,7 @@
       Object.keys(edges).forEach(function(k){ var e = edges[k]; if (deg[e.from] != null) deg[e.from]++; if (deg[e.to] != null) deg[e.to]++; });
 
       // 布局：二级功能按连接数从中心向外排（块大小随连接数放大）；相关方单独抽到最外围（底部带）
-      var COLS = 5, SLOTW = 250, SLOTH = 150, PAD = 8;
+      var COLS = 5, SLOTW = 380, SLOTH = 200, PAD = 8;
       var fnRows = Math.ceil(fns.length / COLS), pRows = Math.ceil(parties.length / COLS);
       var rows = fnRows + pRows;
       var W = PAD * 2 + COLS * SLOTW, H = PAD * 2 + rows * SLOTH;
@@ -925,46 +927,105 @@
       var orderP = parties.slice().sort(function(a, b){ if (deg[b] !== deg[a]) return deg[b] - deg[a]; return a < b ? -1 : 1; });
       orderP.forEach(function(code, i){ place(code, { c: i % COLS, r: fnRows + Math.floor(i / COLS) }); });
 
-      // 通道：列间/行间边界线
-      function bx(k){ return PAD + k * SLOTW; }
-      function by(k){ return PAD + k * SLOTH; }
+      // ---- A* 正交布线：栅格以块为障碍；已用格复用代价高（≈禁止），交叉允许 ----
+      var GS = 8;
+      var GW = Math.ceil(W / GS), GH = Math.ceil(H / GS);
+      var blocked = new Uint8Array(GW * GH), eUsed = new Set();
+      Object.keys(pos).forEach(function(code){ var p = pos[code]; if (!p) return;
+        var x0 = Math.max(0, Math.floor((p.x - 4) / GS)), x1 = Math.min(GW - 1, Math.floor((p.x + p.w + 4) / GS));
+        var y0 = Math.max(0, Math.floor((p.y - 4) / GS)), y1 = Math.min(GH - 1, Math.floor((p.y + p.h + 4) / GS));
+        for (var yy = y0; yy <= y1; yy++) for (var xx = x0; xx <= x1; xx++) blocked[yy * GW + xx] = 1;
+      });
+      function astar(sx, sy, tx, ty){
+        var N = GW * GH, INF = 1e12;
+        var g = new Float32Array(N); g.fill(INF);
+        var f = new Float32Array(N); f.fill(INF);
+        var prev = new Int32Array(N); prev.fill(-1);
+        var ddir = new Int8Array(N); ddir.fill(-1);
+        var heap = [];
+        function push(sc, idx){ heap.push([sc, idx]); var i = heap.length - 1; while (i > 0){ var q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; var t = heap[q]; heap[q] = heap[i]; heap[i] = t; i = q; } }
+        function pop(){ var top = heap[0], last = heap.pop(); if (heap.length){ heap[0] = last; var i = 0; for (;;){ var l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; var t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m; } } return top; }
+        var sidx = sy * GW + sx, tidx = ty * GW + tx;
+        g[sidx] = 0; f[sidx] = (Math.abs(sx - tx) + Math.abs(sy - ty)) * 10; push(f[sidx], sidx);
+        var nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        while (heap.length){
+          var it = pop(), idx = it[1];
+          if (idx === tidx) break;
+          if (it[0] > f[idx]) continue;
+          var cx = idx % GW, cy = (idx / GW) | 0;
+          for (var d = 0; d < 4; d++){
+            var nx = cx + nb[d][0], ny = cy + nb[d][1];
+            if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+            var ni = ny * GW + nx;
+            if (blocked[ni]) continue;
+            var ek = idx < ni ? idx * 1000000 + ni : ni * 1000000 + idx;
+            if (eUsed.has(ek)) continue;
+            var nd = g[idx] + 10 + (ddir[idx] >= 0 && ddir[idx] !== d ? 50 : 0);
+            if (nd < g[ni]){ g[ni] = nd; ddir[ni] = d; prev[ni] = idx; f[ni] = nd + (Math.abs(nx - tx) + Math.abs(ny - ty)) * 10; push(f[ni], ni); }
+          }
+        }
+        if (g[tidx] >= INF) return null;
+        var path = []; for (var cur = tidx; cur >= 0; cur = prev[cur]) path.push(cur); path.reverse(); return path;
+      }
+      function nearestFree(x, y){
+        var cx = Math.max(0, Math.min(GW - 1, Math.floor(x / GS))), cy = Math.max(0, Math.min(GH - 1, Math.floor(y / GS)));
+        if (!blocked[cy * GW + cx]) return [cx, cy];
+        for (var r = 1; r < 12; r++) for (var dy = -r; dy <= r; dy++) for (var dx = -r; dx <= r; dx++){
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          var nx = cx + dx, ny = cy + dy;
+          if (nx >= 0 && ny >= 0 && nx < GW && ny < GH && !blocked[ny * GW + nx]) return [nx, ny];
+        }
+        return [cx, cy];
+      }
+
       var dimPaths = [], hiPaths = [], labels = [], blocks = [], rel = {};
-      var xLane = {}, yLane = {};
-      Object.keys(edges).forEach(function(k){
-        var e = edges[k], A = pos[e.from], B = pos[e.to]; if (!A || !B) return;
-        var isHi = e.from === cur || e.to === cur;
-        if (isHi){ if (e.from === cur) rel[e.to] = 1; else rel[e.from] = 1; }
-        // 选择通道
-        var x1, x2;
-        if (B.c > A.c){ x1 = bx(A.c + 1); x2 = bx(B.c); }
-        else if (B.c < A.c){ x1 = bx(A.c); x2 = bx(B.c + 1); }
-        else { var kk = A.c < COLS - 1 ? A.c + 1 : A.c; x1 = bx(kk); x2 = x1; }
-        var ymid;
-        if (B.r > A.r) ymid = by(B.r); else if (B.r < A.r) ymid = by(A.r + 1); else ymid = by(A.r);
-        // 车道：竖线在列间通道按 10px 分 5 车道；横线在行间通道按 12px 分 3 车道（给线上的字留位置）
-        var v1 = (xLane[x1] = (xLane[x1] || 0) + 1), v2 = (xLane[x2] = (xLane[x2] || 0) + 1);
-        var hc = (yLane[ymid] = (yLane[ymid] || 0) + 1);
-        var xa = x1 + (((v1 - 1) % 5) - 2) * 10, xb = x2 + (((v2 - 1) % 5) - 2) * 10;
-        var ym = ymid + ((((hc - 1) % 3)) * 12 - 12);
-        var startX = xa < A.cx ? A.x : A.x + A.w;
-        var endX = xb < B.cx ? B.x : B.x + B.w;
-        var pts = [{ x: startX, y: A.cy }, { x: xa, y: A.cy }, { x: xa, y: ym }, { x: xb, y: ym }, { x: xb, y: B.cy }, { x: endX, y: B.cy }];
-        // 去重连续同点
-        var pp = []; pts.forEach(function(q){ var l = pp[pp.length - 1]; if (!l || Math.abs(l.x - q.x) > 0.01 || Math.abs(l.y - q.y) > 0.01) pp.push(q); });
-        var d = "M " + pp[0].x.toFixed(1) + " " + pp[0].y.toFixed(1);
-        for (var j = 1; j < pp.length; j++) d += " L " + pp[j].x.toFixed(1) + " " + pp[j].y.toFixed(1);
-        var dirX = endX < B.cx ? 1 : -1; // 箭头方向：指向块（若从左侧进则向右）
-        if (endX === B.x) dirX = 1; else dirX = -1;
-        var tip = '<polygon points="' + endX + ',' + B.cy.toFixed(1) + ' ' + (endX - dirX * 7) + ',' + (B.cy - 3.3).toFixed(1) + ' ' + (endX - dirX * 7) + ',' + (B.cy + 3.3).toFixed(1) + '" fill="' + (isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0") + '"/>';
+      var eList = Object.keys(edges).map(function(k){ return edges[k]; }).filter(function(e){ return pos[e.from] && pos[e.to]; });
+      eList.forEach(function(e){
+        var A = pos[e.from], B = pos[e.to];
+        e.isHi = e.from === cur || e.to === cur;
+        e.lls = e.isHi ? (e.items.length > 4 ? [e.items.length + " 条 FICD"] : e.items.map(function(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, ""); })) : [];
+        if (e.isHi){ if (e.from === cur) rel[e.to] = 1; else rel[e.from] = 1; }
+        e.right = B.cx >= A.cx;
+        var sx = A.cx + (e.right ? A.w / 2 + 10 : -A.w / 2 - 10), sy = A.cy;
+        var ex = B.cx + (e.right ? -B.w / 2 - 10 : B.w / 2 + 10), ey = B.cy;
+        var sc = nearestFree(sx, sy), tc = nearestFree(ex, ey);
+        e.path = astar(sc[0], sc[1], tc[0], tc[1]);
+        if (!e.path){ e.path = [sc[1] * GW + sc[0], sc[1] * GW + sc[0]]; }
+        for (var pi = 1; pi < e.path.length; pi++){ var a0 = e.path[pi - 1], b0 = e.path[pi]; eUsed.add(a0 < b0 ? a0 * 1000000 + b0 : b0 * 1000000 + a0); }
+        e.sx = sc[0]; e.sy = sc[1];
+      });
+
+      eList.forEach(function(e){
+        var A = pos[e.from], B = pos[e.to];
+        var cells = e.path;
+        // 转点 + 去共线
+        var pts = [];
+        for (var i = 0; i < cells.length; i++){
+          var x = (cells[i] % GW) * GS + GS / 2, y = ((cells[i] / GW) | 0) * GS + GS / 2;
+          pts.push({ x: x, y: y });
+        }
+        var sim = [pts[0]];
+        for (var i = 1; i < pts.length - 1; i++){
+          var a = sim[sim.length - 1], b = pts[i], c = pts[i + 1];
+          if ((Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - c.x) < 0.01) || (Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - c.y) < 0.01)) continue;
+          sim.push(b);
+        }
+        sim.push(pts[pts.length - 1]);
+        var d = "M " + sim[0].x.toFixed(1) + " " + sim[0].y.toFixed(1);
+        for (var j = 1; j < sim.length; j++) d += " L " + sim[j].x.toFixed(1) + " " + sim[j].y.toFixed(1);
+        var lp = sim[sim.length - 1], lq = sim[sim.length - 2] || lp;
+        var vx = lp.x - lq.x, vy = lp.y - lq.y, vl = Math.sqrt(vx * vx + vy * vy) || 1; vx /= vl; vy /= vl;
+        var tip = '<polygon points="' + lp.x.toFixed(1) + ',' + lp.y.toFixed(1) + ' ' + (lp.x - vx * 7 - vy * 3.3).toFixed(1) + ',' + (lp.y - vy * 7 + vx * 3.3).toFixed(1) + ' ' + (lp.x - vx * 7 + vy * 3.3).toFixed(1) + ',' + (lp.y - vy * 7 - vx * 3.3).toFixed(1) + '" fill="' + (e.isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0") + '"/>';
         var title = '<title>' + esc(e.from + " → " + e.to + "：" + e.items.length + " 条 FICD\n" + e.items.slice(0, 8).map(function(it){ return (it.code || "") + " " + (it.data || it.name || ""); }).join("\n")) + '</title>';
-        if (isHi){
-          var col = e.from === cur ? "#42469A" : "#2E7D32";
+        if (e.isHi){
+          var col = e.from === cur ? "#42469A" : "#2E7D32", tcol = e.from === cur ? "#33397F" : "#1F6D31";
           hiPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3"/>' + tip + '</g>');
-          var lls = e.items.length > 4 ? [e.items.length + " 条 FICD"] : e.items.map(function(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, ""); });
-          var lx = (xa + xb) / 2, ly = ym - 5;
-          lls.forEach(function(ln, ii){
-            labels.push('<text x="' + lx.toFixed(1) + '" y="' + (ly - (lls.length - 1 - ii) * 11).toFixed(1) + '" font-size="9.5" font-weight="600" fill="' + (e.from === cur ? "#33397F" : "#1F6D31") + '" text-anchor="middle">' + esc(ln) + '</text>');
-          });
+          // 标签：放最长水平段中点上方
+          var bi = 0, bl = 0;
+          for (var k = 1; k < sim.length; k++){ if (Math.abs(sim[k].y - sim[k - 1].y) < 0.01 && Math.abs(sim[k].x - sim[k - 1].x) > bl){ bl = Math.abs(sim[k].x - sim[k - 1].x); bi = k; } }
+          var mx = sim[0].x + 6, my = (sim[0].y + sim[sim.length - 1].y) / 2;
+          if (bi >= 1 && bl > 0){ mx = (sim[bi].x + sim[bi - 1].x) / 2; my = sim[bi].y; }
+          e.lls.forEach(function(ln, ii){ labels.push('<text class="lbl" x="' + mx.toFixed(1) + '" y="' + (my - 5 - (e.lls.length - 1 - ii) * 12).toFixed(1) + '" font-size="9.5" font-weight="600" fill="' + tcol + '" text-anchor="middle">' + esc(ln) + '</text>'); });
         } else {
           dimPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26"/>' + tip + '</g>');
         }
@@ -1000,7 +1061,7 @@
 
     function archHead(sub){
       var tabs = '<span class="arch-tabs"><span class="arch-tab' + (archView === "single" ? " on" : "") + '" data-v="single">单功能</span><span class="arch-tab' + (archView === "global" ? " on" : "") + '" data-v="global">总图</span></span>';
-      return '<h5><span class="sec-t">功能架构图（FICD）</span><span class="arch-sub">' + sub + '</span>' + tabs + '<span class="arch-zoom" role="button" title="点开放大查看">⤢ 放大</span></h5>';
+      return '<h5><span class="sec-t">功能架构图（FICD）</span>' + tabs + '<span class="arch-zoom" role="button" title="点开放大查看">⤢ 放大</span></h5>';
     }
 
     function archBlock(n){
@@ -1214,6 +1275,35 @@
         + '</div>';
     }
 
+    function bindLabelHover(root){
+      root.querySelectorAll(".arch-label text, text.lbl").forEach(function(t){
+        t.style.cursor = "default";
+        t.addEventListener("mouseenter", function(){ t.classList.add("lbl-hover"); });
+        t.addEventListener("mouseleave", function(){ t.classList.remove("lbl-hover"); });
+      });
+    }
+
+    function enablePan(el){
+      el.addEventListener("mousedown", function(ev){
+        if (ev.button !== 0) return;
+        if (ev.target && ev.target.closest && ev.target.closest(".arch-node")) return;
+        var sx = ev.clientX, sy = ev.clientY, sl = el.scrollLeft, st = el.scrollTop, moved = false;
+        el.style.cursor = "grabbing";
+        function mv(e2){
+          var dx = e2.clientX - sx, dy = e2.clientY - sy;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+          if (moved){ el.scrollLeft = sl - dx; el.scrollTop = st - dy; }
+        }
+        function up(){
+          window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up);
+          el.style.cursor = "";
+          if (moved){ el.__drag = true; setTimeout(function(){ el.__drag = false; }, 60); }
+        }
+        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+        if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) ev.preventDefault();
+      });
+    }
+
     function openArchZoom(n){
       var src = document.querySelector(".archsec .arch-wrap svg");
       if (!src) return;
@@ -1236,6 +1326,8 @@
       svg.removeAttribute("style");
       svg.style.display = "block"; svg.style.maxWidth = "none";
       stage.appendChild(svg);
+      bindLabelHover(svg);
+      enablePan(body);
       var zoom = 1;
       var prefWidth = src.getAttribute("data-fit") === "width";
       function apply(){
@@ -1305,13 +1397,19 @@
       var awrap = d.querySelector(".archsec .arch-wrap");
       if (awrap){
         awrap.onclick = function(ev){
+          if (awrap.__drag){ awrap.__drag = false; return; }
           var t = ev.target;
           if (t && t.closest && t.closest(".arch-node")) return;
           openArchZoom(n);
         };
+        if (archView === "global"){
+          awrap.classList.add("arch-global-wrap");
+          enablePan(awrap);
+        }
       }
       var az = d.querySelector(".archsec .arch-zoom");
       if (az) az.onclick = function(ev){ if (ev) ev.stopPropagation(); openArchZoom(n); };
+      bindLabelHover(d);
       d.querySelectorAll(".arch-tab").forEach(function(tb){
         tb.onclick = function(ev){
           if (ev) ev.stopPropagation();
