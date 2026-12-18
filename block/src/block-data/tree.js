@@ -1,9 +1,9 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.24";
+  var VER = "0.9.54";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
-  var REF = { beh: {}, uc: {}, domain: {}, if: {}, t4: null, srcField: null };
+  var REF = { beh: {}, uc: {}, domain: {}, if: {}, ficd: {}, t4: null, srcField: null };
   var collapsed = {};   // 折叠状态，按节点 id 记
   var removed = [];     // 标记「删去」而不显示的记录
 
@@ -46,18 +46,19 @@
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
   function byCode(a, b){ return a.code < b.code ? -1 : 1; }
 
-  var TBL_A05 = "tblJdMftfNNUgyv4", TBL_A04 = "tbl2gY1r6Cr736X2", TBL_A06 = "tblBN1Y5XciDkFlt";
+  var TBL_A05 = "tblJdMftfNNUgyv4", TBL_A04 = "tbl2gY1r6Cr736X2", TBL_A06 = "tblBN1Y5XciDkFlt", TBL_A11 = "tbl6a5gFFHT4aQa2";
 
   /* 拉取行为表与场景用例表，建立引用索引 */
   function loadRefs(){
-    var t6v = null;
+    var t6v = null, t11v = null;
     return Promise.all([
       api.base.getTable(TBL_A05).catch(function(){ return null; }),
       api.base.getTable(TBL_A04).catch(function(){ return null; }),
-      api.base.getTable(TBL_A06).catch(function(){ return null; })
+      api.base.getTable(TBL_A06).catch(function(){ return null; }),
+      api.base.getTable(TBL_A11).catch(function(){ return null; })
     ]).then(function(ts){
       var t5 = ts[0], t4 = ts[1], t6 = ts[2];
-      t6v = t6;
+      t6v = t6; t11v = ts[3];
       REF.t4 = t4;
       if (t4){
         return loadAllRecords(t4).then(function(recs4){
@@ -134,6 +135,42 @@
           });
         });
       });
+    }).then(function(){
+      if (!t11v) return;
+      return t11v.getFieldMetaList().then(function(fs11){
+        var f11 = { code: null, info: null, dir: null, type: null, cat: null, orig: null, sendFn: null, recvFn: null, sendP: null, recvP: null, uc: null };
+        fs11.forEach(function(f){
+          if (f.name === "接口编号") f11.code = f;
+          if (f.name === "接口信息") f11.info = f;
+          if (f.name === "方向") f11.dir = f;
+          if (f.name === "类型") f11.type = f;
+          if (f.name === "接口类别") f11.cat = f;
+          if (f.name === "原IF编号") f11.orig = f;
+          if (f.name === "发出功能") f11.sendFn = f;
+          if (f.name === "接收功能") f11.recvFn = f;
+          if (f.name === "发出相关方") f11.sendP = f;
+          if (f.name === "接收相关方") f11.recvP = f;
+          if (f.name === "所属场景用例") f11.uc = f;
+        });
+        return loadAllRecords(t11v).then(function(recs11){
+          recs11.forEach(function(r){
+            REF.ficd[r.recordId] = {
+              id: r.recordId,
+              code: plain(r, f11.code).trim(),
+              name: plain(r, f11.info).trim() || plain(r, f11.code).trim(),
+              dir: plain(r, f11.dir).trim(),
+              type: plain(r, f11.type).trim(),
+              cat: plain(r, f11.cat).trim(),
+              origIf: plain(r, f11.orig).trim(),
+              sendFns: linkText(r, f11.sendFn),
+              recvFns: linkText(r, f11.recvFn),
+              sendParties: linkText(r, f11.sendP),
+              recvParties: linkText(r, f11.recvP),
+              ucIds: linkIds(r, f11.uc)
+            };
+          });
+        });
+      });
     });
   }
 
@@ -143,6 +180,7 @@
       parent: findField("所属一级功能"), def: findField("功能定义"),
       beh: findField("承载行为"), dep: findField("依赖行为"),
       ifOut: findField("发出接口信息"), ifIn: findField("接收接口信息"),
+      ficdOut: findField("发出功能接口"), ficdIn: findField("接收功能接口"),
       adjust: findField("是否调整"), domain: findField("产品特性域"),
       req: findField("功能性能要求"), con: findField("实现约束")
     };
@@ -161,6 +199,7 @@
         behIds: linkIds(r, F.beh), depIds: linkIds(r, F.dep),
         ifOutText: linkText(r, F.ifOut), ifInText: linkText(r, F.ifIn),
         ifOutIds: linkIds(r, F.ifOut), ifInIds: linkIds(r, F.ifIn),
+        ficdOutIds: linkIds(r, F.ficdOut), ficdInIds: linkIds(r, F.ficdIn),
         adjust: plain(r, F.adjust).trim(),
         domainField: plain(r, F.domain).trim(),
         req: plain(r, F.req).trim(), con: plain(r, F.con).trim(),
@@ -229,6 +268,32 @@
         n.ifAll.list.push(x);
       });
       n.ifAll.ucs = ifOutPack.ucs.concat(ifInPack.ucs.filter(function(u){ return ifOutPack.ucs.indexOf(u) < 0; }));
+      // FICD（A11 UAS级功能接口信息表）：来自 A10 的「发出功能接口 / 接收功能接口」，与 IF 并列展示
+      // 同内容既在 IF 又在 FICD 时各列一条，不去重
+      function partyName(t){ return String(t || "").replace(/^[A-Za-z0-9_-]+\s+/, ""); }
+      function packFicd(ids, kind){
+        var arr = [], ucsMap = {};
+        (ids || []).forEach(function(fid){
+          var it = REF.ficd[fid];
+          if (!it) return;
+          var ucs = it.ucIds.map(function(uid){ return REF.uc[uid]; }).filter(Boolean);
+          ucs.forEach(function(u){ ucsMap[u.id] = u; });
+          var others = [];
+          if (kind === "out"){
+            (it.recvFns || []).forEach(function(t){ others.push(t); });
+            (it.recvParties || []).forEach(function(t){ others.push(partyName(t)); });
+          } else {
+            (it.sendFns || []).forEach(function(t){ others.push(t); });
+            (it.sendParties || []).forEach(function(t){ others.push(partyName(t)); });
+          }
+          arr.push({ src: "ficd", kind: kind, i: { id: it.id, name: it.name, code: it.code }, other: others.join("、"), ucs: ucs, ficd: it });
+        });
+        return { list: arr, ucs: Object.keys(ucsMap).map(function(k){ return ucsMap[k]; }) };
+      }
+      var ficdOutPack = packFicd(n.ficdOutIds, "out");
+      var ficdInPack = packFicd(n.ficdInIds, "in");
+      ficdOutPack.list.concat(ficdInPack.list).forEach(function(x){ n.ifAll.list.push(x); });
+      n.ifAll.ucs = n.ifAll.ucs.concat(ficdOutPack.ucs.concat(ficdInPack.ucs).filter(function(u){ return n.ifAll.ucs.indexOf(u) < 0; }));
       var dom = n.domainField ? [n.domainField] : [];
       n.domains = dom.concat(n.beh.domains.filter(function(d){ return dom.indexOf(d) < 0; }));
       var g = [];
@@ -461,16 +526,18 @@
         + '<div class="fh-tags">' + tags + '</div>'
         + '<div class="fh-row"><span class="fh-k">承载行为</span><span class="fh-v">' + n.beh.list.length + ' 条</span>'
         + '<span class="fh-k" style="margin-left:10px">依赖行为</span><span class="fh-v">' + n.dep.list.length + ' 条</span>'
-        + '<span class="fh-k" style="margin-left:10px">接口</span><span class="fh-v">' + n.ifAll.list.length + ' 条</span></div>'
+        + '<span class="fh-k" style="margin-left:10px">接口</span><span class="fh-v">' + n.ifAll.list.length + ' 条<span class="fh-ifb">IF ' + n.ifAll.list.filter(function(x){ return x.src !== "ficd"; }).length + ' · FICD ' + n.ifAll.list.filter(function(x){ return x.src === "ficd"; }).length + '</span></span></div>'
         + '<div class="fh-sub">产品特性域与 UC（' + domOrder.length + ' 个域 / ' + stats.length + ' 个 UC）</div>'
         + (domHtml || '<div class="fh-empty">暂无关联 UC</div>');
       h.style.display = "block";
       hoverShown = true;
       var r = card.getBoundingClientRect();
       var hw = h.offsetWidth, hh = h.offsetHeight;
-      var x = r.right + 10, y = r.top - 6;
-      if (x + hw > window.innerWidth - 10) x = Math.max(10, r.left - hw - 10);
-      if (y + hh > window.innerHeight - 10) y = Math.max(10, window.innerHeight - hh - 10);
+      // 浮层放在所选功能条目的正下方、与条目左缘对齐；下方放不下再翻到条目上方
+      var x = Math.round(r.left);
+      if (x + hw > window.innerWidth - 10) x = Math.max(10, window.innerWidth - hw - 10);
+      var y = Math.round(r.bottom + 6);
+      if (y + hh > window.innerHeight - 10) y = Math.max(10, Math.round(r.top - hh - 6));
       h.style.left = x + "px";
       h.style.top = y + "px";
     }
@@ -723,7 +790,12 @@
           (byUc[u.id] = byUc[u.id] || []).push(x);
         });
       });
-      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span></h5>';
+      var ifN = 0, ficdN = 0;
+      pack.list.forEach(function(x){ if (x.src === "ficd") ficdN++; else ifN++; });
+      var legend = (ifN || ficdN)
+        ? '<span class="if-legend"><span class="if-src if" title="外部接口信息表（IF）">IF</span>' + ifN + ' 条<span class="if-sep">·</span><span class="if-src ficd" title="UAS级功能接口信息表（FICD）">FICD</span>' + ficdN + ' 条</span>'
+        : '';
+      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span>' + legend + '</h5>';
       order.forEach(function(k){
         var u = k === "_none" ? null : REF.uc[k];
         html += '<div class="beh-group"><div class="bg-h">'
@@ -734,10 +806,22 @@
               var isFn = /A6-AF/.test(x.other || "");
               var who = esc(x.other || "未填对方") + (x.other ? (isFn ? '（功能）' : '（外部）') : '');
               var dirTag = x.kind === "out" ? '<span class="if-dir out">发出</span>' : '<span class="if-dir in">接收</span>';
+              var isFicd = x.src === "ficd";
+              var srcTag = isFicd
+                ? '<span class="if-src ficd" title="UAS级功能接口信息表（FICD）">FICD</span>'
+                : '<span class="if-src if" title="外部接口信息表（IF）">IF</span>';
+              var extra = "";
+              if (isFicd && x.ficd){
+                var bits = [];
+                if (x.ficd.cat) bits.push(x.ficd.cat);
+                if (x.ficd.type) bits.push(x.ficd.type);
+                if (x.ficd.origIf) bits.push("原 " + x.ficd.origIf);
+                if (bits.length) extra = '<span class="if-meta">' + esc(bits.join(" · ")) + '</span>';
+              }
               var route = x.kind === "out"
                 ? '<span class="if-route">本功能 <b>→</b> ' + who + '</span>'
                 : '<span class="if-route">' + who + ' <b>→</b> 本功能</span>';
-              return '<div class="if-row">' + dirTag + '<span class="if-name">' + esc(it.name || it.code || "") + '</span>' + route + '</div>';
+              return '<div class="if-row' + (isFicd ? " ficd" : "") + '">' + srcTag + dirTag + '<span class="if-name">' + esc(it.name || it.code || "") + '</span>' + extra + route + '</div>';
             }).join("")
           + '</div></div>';
       });
