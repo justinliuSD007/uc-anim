@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.56";
+  var VER = "0.9.58";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, if: {}, ficd: {}, t4: null, srcField: null };
@@ -138,10 +138,11 @@
     }).then(function(){
       if (!t11v) return;
       return t11v.getFieldMetaList().then(function(fs11){
-        var f11 = { code: null, info: null, dir: null, type: null, cat: null, orig: null, sendFn: null, recvFn: null, sendP: null, recvP: null, uc: null };
+        var f11 = { code: null, info: null, data: null, dir: null, type: null, cat: null, orig: null, sendFn: null, recvFn: null, sendP: null, recvP: null, uc: null };
         fs11.forEach(function(f){
           if (f.name === "接口编号") f11.code = f;
           if (f.name === "接口信息") f11.info = f;
+          if (f.name === "承载数据") f11.data = f;
           if (f.name === "方向") f11.dir = f;
           if (f.name === "类型") f11.type = f;
           if (f.name === "接口类别") f11.cat = f;
@@ -158,6 +159,7 @@
               id: r.recordId,
               code: plain(r, f11.code).trim(),
               name: plain(r, f11.info).trim() || plain(r, f11.code).trim(),
+              data: plain(r, f11.data).trim(),
               dir: plain(r, f11.dir).trim(),
               type: plain(r, f11.type).trim(),
               cat: plain(r, f11.cat).trim(),
@@ -835,12 +837,209 @@
       return html + '</div>';
     }
 
+    /* ---------- 功能架构图（BDD 风格）：左侧上游 → 本功能 → 右侧下游；折线箭头 + 线上写承载数据 ---------- */
+    function archBlock(n){
+      var outs = (n.ficdOutIds || []).map(function(id){ return REF.ficd[id]; }).filter(Boolean);
+      var ins = (n.ficdInIds || []).map(function(id){ return REF.ficd[id]; }).filter(Boolean);
+      function uniq(arr){ var seen = {}; return arr.filter(function(x){ if (seen[x.id]) return false; seen[x.id] = 1; return true; }); }
+      outs = uniq(outs); ins = uniq(ins);
+      if (!outs.length && !ins.length) return "";
+      function shortParty(t){ return String(t || "").replace(/^[A-Za-z0-9_-]+\s+/, ""); }
+      function collect(items, dir){
+        var map = {}, order = [];
+        items.forEach(function(it){
+          var targets = dir === "out"
+            ? (it.recvFns.length ? it.recvFns : it.recvParties)
+            : (it.sendFns.length ? it.sendFns : it.sendParties);
+          targets.forEach(function(t){
+            var isFn = /^A6-AF/.test(t);
+            var nm = isFn ? t : shortParty(t);
+            if (!map[nm]){ map[nm] = { name: nm, isFn: isFn, items: [] }; order.push(nm); }
+            if (!map[nm].items.some(function(x){ return x.id === it.id; })) map[nm].items.push(it);
+          });
+        });
+        return order.map(function(k){ return map[k]; }).sort(function(a, b){
+          if (a.isFn !== b.isFn) return a.isFn ? -1 : 1;
+          return a.name.localeCompare(b.name, "zh-Hans-CN", { numeric: true });
+        });
+      }
+      var left = collect(ins, "in");    // 上游：其他功能/相关方 → 本功能
+      var right = collect(outs, "out"); // 下游：本功能 → 其他功能/相关方
+      if (!left.length && !right.length) return "";
+
+      function tcut(str, k){ str = String(str || ""); return str.length > k ? str.slice(0, k - 1) + "…" : str; }
+      function label(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "") || it.code || ""; }
+      function wrapPx(str, maxPx, fs){
+        str = String(str || "");
+        var lines = [], cur = "", w = 0;
+        for (var i = 0; i < str.length; i++){
+          var ch = str.charAt(i), cw = ch.charCodeAt(0) > 255 ? fs : fs * 0.56;
+          if (w + cw > maxPx && cur){ lines.push(cur); cur = ch; w = cw; }
+          else { cur += ch; w += cw; }
+        }
+        if (cur) lines.push(cur);
+        return lines.length ? lines : [""];
+      }
+      function measurePx(str, fs){ var w = 0; for (var i = 0; i < str.length; i++) w += str.charCodeAt(i) > 255 ? fs : fs * 0.56; return w; }
+      function splitLabel(str, maxChars){
+        str = String(str || "");
+        if (str.length <= maxChars) return [str];
+        var n = Math.ceil(str.length / maxChars), per = Math.ceil(str.length / n), out = [];
+        for (var i = 0; i < str.length; i += per) out.push(str.slice(i, i + per));
+        return out;
+      }
+
+      var PAD = 4, LW = 126, CW = 146, RW = 126, GAP = 128;
+      var xL = PAD, xC = xL + LW + GAP, xR = xC + CW + GAP;
+      var W = xR + RW + PAD;
+      var MAXAG = 4, ARROW_GAP = 34;
+
+      left.concat(right).forEach(function(g){
+        g.agg = g.items.length > MAXAG;
+        g.arrows = g.agg ? 1 : g.items.length;
+        g.nmLines = g.isFn ? wrapPx(g.name.replace(/^\S+\s+/, ""), LW - 16, 11.5) : [];
+        var th = g.isFn ? (30 + Math.max(0, g.nmLines.length - 1) * 13 + 8) : 28;
+        g.h = g.arrows > 1 ? Math.max(th, (g.arrows - 1) * ARROW_GAP + 42) : th;
+      });
+
+      var lh = 0, rh = 0;
+      left.forEach(function(g, i){ lh += g.h + (i ? 10 : 0); });
+      right.forEach(function(g, i){ rh += g.h + (i ? 10 : 0); });
+      var cLines = wrapPx(n.name, CW - 24, 12.5);
+      var cH0 = 42 + (cLines.length - 1) * 16 + 18 + 8;
+      var nL = 0, nR = 0;
+      left.forEach(function(g){ nL += g.arrows; });
+      right.forEach(function(g){ nR += g.arrows; });
+      var cH = Math.max(cH0, Math.max(nL, nR) * 14 + 30);
+      var H = Math.max(lh, rh, cH) + 10;
+      var ly0 = (H - lh) / 2, ry0 = (H - rh) / 2, cY = (H - cH) / 2;
+      var yy = ly0; left.forEach(function(g){ g.y = yy; yy += g.h + 10; });
+      yy = ry0; right.forEach(function(g){ g.y = yy; yy += g.h + 10; });
+
+      // 箭头起点（块侧）与终点（中心端口）
+      var lArr = [], rArr = [];
+      left.forEach(function(g){
+        for (var i = 0; i < g.arrows; i++) lArr.push({ g: g, i: i, by: g.y + g.h / 2 + (i - (g.arrows - 1) / 2) * ARROW_GAP });
+      });
+      right.forEach(function(g){
+        for (var i = 0; i < g.arrows; i++) rArr.push({ g: g, i: i, by: g.y + g.h / 2 + (i - (g.arrows - 1) / 2) * ARROW_GAP });
+      });
+      function portY(k, cnt){ return cY + 15 + (cH - 30) * (k + 0.5) / Math.max(1, cnt); }
+      lArr.forEach(function(a, k){ a.py = portY(k, lArr.length); });
+      rArr.forEach(function(a, k){ a.py = portY(k, rArr.length); });
+
+      function rpath(pts){
+        var r = 6, d = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
+        for (var i = 1; i < pts.length - 1; i++){
+          var p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1];
+          var v1x = p1.x - p0.x, v1y = p1.y - p0.y, l1 = Math.sqrt(v1x * v1x + v1y * v1y) || 1;
+          var v2x = p2.x - p1.x, v2y = p2.y - p1.y, l2 = Math.sqrt(v2x * v2x + v2y * v2y) || 1;
+          var rr = Math.min(r, l1 / 2, l2 / 2);
+          var ax = p1.x - (v1x / l1) * rr, ay = p1.y - (v1y / l1) * rr;
+          var bx = p1.x + (v2x / l2) * rr, by = p1.y + (v2y / l2) * rr;
+          d += " L " + ax.toFixed(1) + " " + ay.toFixed(1) + " Q " + p1.x.toFixed(1) + " " + p1.y.toFixed(1) + " " + bx.toFixed(1) + " " + by.toFixed(1);
+        }
+        var last = pts[pts.length - 1];
+        return d + " L " + last.x.toFixed(1) + " " + last.y.toFixed(1);
+      }
+
+      var edges = [], labels = [], blocks = [];
+      var COL_IN = "#2E7D32", COL_OUT = "#42469A";
+      var TXT_IN = "#1F6D31", TXT_OUT = "#33397F";
+      var FONT = 10, LABEL_MAX = 112;
+
+      function emitArrow(a, dir){
+        var g = a.g, isIn = dir === "in";
+        var col = isIn ? COL_IN : COL_OUT, txtcol = isIn ? TXT_IN : TXT_OUT;
+        var tipx = isIn ? xC : xR;
+        var gx = isIn ? xC - 24 : xC + CW + 24;
+        var x1 = isIn ? xL + LW : xC + CW;
+        var pts = isIn
+          ? [{ x: x1, y: a.by }, { x: gx, y: a.by }, { x: gx, y: a.py }, { x: tipx - 2, y: a.py }]
+          : [{ x: x1, y: a.py }, { x: gx, y: a.py }, { x: gx, y: a.by }, { x: tipx - 2, y: a.by }];
+        var tipY = isIn ? a.py : a.by;
+        var tip = '<polygon points="' + tipx + ',' + tipY.toFixed(1) + ' ' + (tipx - 8) + ',' + (tipY - 4).toFixed(1) + ' ' + (tipx - 8) + ',' + (tipY + 4).toFixed(1) + '" fill="' + col + '"/>';
+        var tipList = g.agg
+          ? g.items.map(function(it){ return (it.code || "") + " " + label(it); })
+          : [(g.items[a.i] && g.items[a.i].code ? g.items[a.i].code + " " : "") + (g.items[a.i] ? label(g.items[a.i]) : "")];
+        edges.push('<g class="arch-edge"><title>' + esc((isIn ? "接收：" : "发出：") + g.name + "\n" + tipList.join("\n")) + '</title>'
+          + '<path d="' + rpath(isIn ? pts : pts) + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' + tip + '</g>');
+
+        // 标签：画在块的这一侧水平段上方
+        var lx = isIn ? x1 + 4 : xC + CW + 4;
+        var lines;
+        if (g.agg){
+          lines = [(g.items.length + " 条 FICD")];
+        } else {
+          lines = splitLabel(label(g.items[a.i]) || "", 11);
+        }
+        var ly0 = (isIn ? a.by : a.by) - 5;
+        var top = ly0 - (lines.length - 1) * 12;
+        var wmax = 0; lines.forEach(function(ln){ wmax = Math.max(wmax, measurePx(ln, FONT)); });
+        labels.push('<g class="arch-label"><rect x="' + (lx - 2) + '" y="' + (top - 10) + '" width="' + (wmax + 6) + '" height="' + (lines.length * 12 + 5) + '" fill="#FFFFFF" opacity="0.88" rx="2"/>'
+          + lines.map(function(ln, k){
+              return '<text x="' + lx + '" y="' + (ly0 - (lines.length - 1 - k) * 12) + '" font-size="' + FONT + '" fill="' + txtcol + '">' + esc(ln) + '</text>';
+            }).join("") + '</g>');
+      }
+      lArr.forEach(function(a){ emitArrow(a, "in"); });
+      rArr.forEach(function(a){ emitArrow(a, "out"); });
+
+      function block(g, x, y){
+        var w = g.isFn ? LW : RW;
+        var isFn = g.isFn;
+        var tip = g.name + "\n" + g.items.map(function(it){ return (it.code || "") + " " + label(it); }).join("\n");
+        var s = '<g class="arch-node ' + (isFn ? "func" : "party") + '" data-code="' + esc(isFn ? g.name.split(" ")[0] : g.name) + '">'
+          + '<title>' + esc(tip) + '</title>'
+          + '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + g.h + '" rx="5" fill="' + (isFn ? "#E9F1FC" : "#E9F6EC") + '" stroke="' + (isFn ? "#2E5A96" : "#6BAF80") + '" stroke-width="1.2"/>';
+        if (isFn){
+          var ty = y + (g.h - (g.nmLines.length * 13 + 14)) / 2;
+          s += '<text x="' + (x + 8) + '" y="' + (ty + 11) + '" font-size="10.5" fill="#5A6E8C">' + esc(tcut(g.name.split(" ")[0], 12)) + '</text>';
+          g.nmLines.forEach(function(ln, i){
+            s += '<text x="' + (x + 8) + '" y="' + (ty + 26 + i * 13) + '" font-size="11.5" font-weight="600" fill="#1B2B45">' + esc(ln) + '</text>';
+          });
+        } else {
+          s += '<text x="' + (x + 9) + '" y="' + (y + g.h / 2 + 4) + '" font-size="12" font-weight="600" fill="#1E5E33">' + esc(tcut(g.name, 8)) + '</text>';
+        }
+        s += '</g>';
+        return s;
+      }
+      left.forEach(function(g){ blocks.push(block(g, xL, g.y)); });
+      right.forEach(function(g){ blocks.push(block(g, xR, g.y)); });
+
+      var cTop = cY + Math.max(6, (cH - cH0) / 2);
+      blocks.push('<g class="arch-center">'
+        + '<rect x="' + xC + '" y="' + cY.toFixed(1) + '" width="' + CW + '" height="' + cH.toFixed(1) + '" rx="6" fill="#DCE8FA" stroke="#244C82" stroke-width="1.8"/>'
+        + '<text x="' + (xC + 12) + '" y="' + (cTop + 11) + '" font-size="10" font-weight="700" fill="#244C82">本功能</text>'
+        + '<text x="' + (xC + 12) + '" y="' + (cTop + 25) + '" font-size="10.5" fill="#4A5F80">' + esc(n.code) + '</text>'
+        + cLines.map(function(ln, i){ return '<text x="' + (xC + 12) + '" y="' + (cTop + 42 + i * 16) + '" font-size="12.5" font-weight="700" fill="#16233A">' + esc(ln) + '</text>'; }).join("")
+        + '<text x="' + (xC + 12) + '" y="' + (cTop + 42 + (cLines.length - 1) * 16 + 18) + '" font-size="10.5" fill="#5A6B85">FICD 发出 ' + outs.length + ' · 接收 ' + ins.length + '</text>'
+        + '</g>');
+
+      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;max-width:' + W + 'px;margin:0 auto">' + edges.join("") + blocks.join("") + labels.join("") + '</svg>';
+      var sub = '基于 A11 FICD · ' + (ins.length + outs.length) + ' 条（发出 ' + outs.length + ' · 接收 ' + ins.length + '）';
+      return '<div class="d-sec ro archsec"><h5><span class="sec-t">功能架构图（FICD）</span><span class="arch-sub">' + sub + '</span></h5>'
+        + '<div class="arch-wrap">' + svg + '</div>'
+        + '<div class="arch-legend"><span><i class="arch-sw cur"></i>本功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
+        + '<span style="color:#2E7D32">——▶ 接收（上游 → 本功能）</span><span style="color:#42469A">——▶ 发出（本功能 → 下游）</span>'
+        + '<span>线上文字 = FICD 承载数据（悬停看编号）</span></div>'
+        + '</div>';
+    }
+
+    function pickNode(id){
+      if (!nodes[id]) return;
+      body.querySelectorAll(".tcard.on").forEach(function(x){ x.classList.remove("on"); });
+      var card = body.querySelector('.tcard[data-id="' + id + '"]');
+      if (card) card.classList.add("on");
+      showDetail(id);
+      var d = document.getElementById("detail");
+      try { if (d && d.scrollIntoView) d.scrollIntoView({ block: "start" }); } catch (e) {}
+    }
+
     function showDetail(id){
       var n = nodes[id]; if (!n) return;
       var d = document.getElementById("detail");
       d.innerHTML =
-        '<div class="d-code">' + esc(n.code) + '</div>'
-        + '<div class="d-name">' + esc(n.name) + '</div>'
+        '<div class="d-code">' + esc(n.code) + '</div>'         + '<div class="d-name">' + esc(n.name) + '</div>'
         + '<div class="d-tags"><span class="bd">' + esc(n.level || "—") + '</span>'
         + (n.adjust ? '<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>' : '')
         + (n.domains.length ? n.domains.map(function(x){ return '<span class="bd">' + esc(x) + '</span>'; }).join("") : '')
@@ -848,6 +1047,7 @@
         + (n.gaps.length ? '<div class="d-gap"><b>数据缺口</b><ul>' + n.gaps.map(function(g){ return '<li>' + esc(g) + '</li>'; }).join("") + '</ul></div>' : '')
         + (n.parent ? sectionRO("所属一级功能", '<p>' + esc(n.parent.code + " " + n.parent.name) + '</p>') : '')
         + sectionEdit("def", "功能定义", n.def)
+        + archBlock(n)
         + behBlock("承载行为", n.beh, "暂无承载行为")
         + behBlock("依赖行为", n.dep, "无依赖行为")
         + ((F.ifOut || F.ifIn) ? ifBlock("接口", n.ifAll, "无") : '')
@@ -855,6 +1055,18 @@
 
       d.querySelectorAll(".if-grp-h").forEach(function(h){
         h.onclick = function(){ h.parentNode.classList.toggle("closed"); };
+      });
+      d.querySelectorAll(".arch-node").forEach(function(el){
+        var code = el.getAttribute("data-code") || "";
+        var target = null;
+        list.forEach(function(x){ if (x.code === code) target = x; });
+        if (target){
+          el.setAttribute("data-id", target.id);
+          el.style.cursor = "pointer";
+          el.onclick = function(){ pickNode(target.id); };
+        } else {
+          el.style.cursor = "default";
+        }
       });
       d.querySelectorAll(".mini-edit").forEach(function(btn){
         btn.onclick = function(){
