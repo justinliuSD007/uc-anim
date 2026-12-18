@@ -4,7 +4,7 @@
   var T4 = "tbl2gY1r6Cr736X2";
   var APP_TOKEN = "KtljbY9iSaTNi6sEAQOcOsURnlc";
   var t4Handle = null, srcFieldId = null, F = {};
-  var activeViewId = null, refreshTimer = null;
+  var activeViewId = null, recordViewId = null, refreshTimer = null;
   var playBreak = {};   // 断点续播：按 UC 记最后结束的步骤；仅存内存，刷新页面即清空
 
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]; }); }
@@ -132,6 +132,18 @@
       if (api.base && api.base.getActiveView){
         Promise.resolve(api.base.getActiveView()).then(function(v){
           if (v) activeViewId = v.id || v.viewId || v.viewID || null;
+        }).catch(function(){});
+      }
+    } catch (e){}
+    // 记录链接要落到标准表格视图：当前“用例可视化”是插件视图，带 record 打开卡片会 404
+    try {
+      if (api.table && api.table.getViewMetaList){
+        Promise.resolve(api.table.getViewMetaList()).then(function(vs){
+          var grids = (vs || []).filter(function(v){ return v && (v.type === 1 || v.type === "Grid" || v.type === "grid"); });
+          var pick = null;
+          for (var i = 0; i < grids.length; i++) if (/清单/.test(grids[i].name || "")) { pick = grids[i]; break; }
+          if (!pick) pick = grids[0] || null;
+          if (pick && pick.id) recordViewId = pick.id;
         }).catch(function(){});
       }
     } catch (e){}
@@ -436,18 +448,18 @@
 
     /* ---------- 记录链接 / 右键评论 ---------- */
     function recordUrl(u){
+      var vid = recordViewId || activeViewId || null;
       var p = null;
       try {
         var sdk = api.sdk || window.BlockBitable;
         var br = sdk && sdk.bitable && sdk.bitable.bridge;
-        if (br && br.getBitableUrl && activeViewId){
-          p = Promise.resolve(br.getBitableUrl({ tableId: T4, viewId: activeViewId, recordId: u.id })).catch(function(){ return null; });
+        if (br && br.getBitableUrl && vid){
+          p = Promise.resolve(br.getBitableUrl({ tableId: T4, viewId: vid, recordId: u.id })).catch(function(){ return null; });
         }
       } catch (e) {}
       return Promise.resolve(p).then(function(url){
-        if (url) return url;
-        var host = location.hostname || "govy.feishu.cn";
-        return "https://" + host + "/base/" + APP_TOKEN + "?table=" + T4 + "&record=" + u.id + (activeViewId ? "&view=" + activeViewId : "");
+        if (url && typeof url === "string" && /^https?:\/\//.test(url)) return url;
+        return "https://govy.feishu.cn/base/" + APP_TOKEN + "?table=" + T4 + (vid ? "&view=" + vid : "") + "&record=" + u.id;
       });
     }
     function copyText(txt){
@@ -665,6 +677,66 @@
         if (u){ ev.preventDefault(); ev.stopPropagation(); showMenu(ev.clientX, ev.clientY, u); }
       });
     }
+    // 主执行者按类别换图标：人=火柴人（保留原样）、团队=双人、系统=齿轮、单位/组织=楼宇
+    function actorKind(name){
+      if (/团队|小组|班组|部门/.test(name)) return "team";
+      if (/GAC|系统|平台|服务器|云|设备|软件/i.test(name)) return "system";
+      if (/服务站|运营方|公司|中心|基地|局|所|站$|方$/.test(name)) return "org";
+      return "person";
+    }
+    function decorateActorIcons(box){
+      var actors = box.querySelectorAll("g.usecase-actor");
+      Array.prototype.forEach.call(actors, function(g){
+        var name = (g.getAttribute("aria-label") || "").replace(/^actor\s+/, "").trim();
+        if (!name){
+          var lb = g.querySelector(".usecase-actor-label");
+          name = lb ? (lb.textContent || "").trim() : "";
+        }
+        var kind = actorKind(name);
+        if (kind === "person") return;
+        var glyph = g.querySelector(".usecase-actor-glyph");
+        if (!glyph) return;
+        var stick = glyph.querySelector(".usecase-actor-stick");
+        if (!stick) return;
+        var cs = window.getComputedStyle(stick);
+        var col = cs.stroke && cs.stroke !== "none" ? cs.stroke : "#8E7CE0";
+        var sw = parseFloat(cs.strokeWidth) || 2;
+        var NS = "http://www.w3.org/2000/svg";
+        function mk(tag, attrs){
+          var e = document.createElementNS(NS, tag);
+          Object.keys(attrs).forEach(function(k){ e.setAttribute(k, attrs[k]); });
+          return e;
+        }
+        var grp = mk("g", { "class": "actor-icon actor-icon-" + kind, fill: "none", stroke: col, "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round", style: "filter:none" });
+        function add(tag, attrs){ attrs = Object.assign({ style: "filter:none" }, attrs); grp.appendChild(mk(tag, attrs)); }
+        if (kind === "org"){
+          add("path", { d: "M -18 -6 L 0 -30 L 18 -6" });
+          add("path", { d: "M -14 -6 V 22 H 14 V -6" });
+          add("rect", { x: -4.5, y: 4, width: 9, height: 18 });
+          add("rect", { x: -9.5, y: -4, width: 6, height: 6 });
+          add("rect", { x: 3.5, y: -4, width: 6, height: 6 });
+        } else if (kind === "team"){
+          // 后排（右）：小一号
+          add("circle", { cx: 9.5, cy: -18, r: 6.5 });
+          add("path", { d: "M 2.5 22 V 9 A 9 9 0 0 1 20.5 9 V 22" });
+          // 前排（左）：大一号，白底遮住后排交叠
+          add("circle", { cx: -7.5, cy: -22, r: 7.5, fill: "#fff" });
+          add("path", { d: "M -21 22 V 9 A 12.5 12.5 0 0 1 4 9 V 22", fill: "#fff" });
+        } else if (kind === "system"){
+          var d = "";
+          for (var i = 0; i < 8; i++){
+            var a = i * Math.PI / 4;
+            var x1 = Math.cos(a) * 14.5, y1 = -3 + Math.sin(a) * 14.5;
+            var x2 = Math.cos(a) * 20.5, y2 = -3 + Math.sin(a) * 20.5;
+            d += (i ? " " : "") + "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " L " + x2.toFixed(1) + " " + y2.toFixed(1);
+          }
+          add("path", { d: d });
+          add("circle", { cx: 0, cy: -3, r: 14 });
+          add("circle", { cx: 0, cy: -3, r: 5.2 });
+        }
+        stick.parentNode.replaceChild(grp, stick);
+      });
+    }
     function renderUseCase(name){
       var list = ucs.filter(function(u){ return u.diagram === name; });
       var box = document.getElementById("ucSvg");
@@ -686,11 +758,12 @@
             svgEl.style.height = "auto";
             svgEl.style.display = "block";
           }
+          decorateActorIcons(box);
           box.scrollLeft = 0; box.scrollTop = 0;
           bindMmdClicks(box, list);
           var rel = document.getElementById("ucRel");
           if (rel) rel.innerHTML = '<div class="uc-legend"><span class="lg"><i class="lg-act"></i>主执行者</span><span class="lg"><i class="lg-uc"></i>UC（点击看详情与时序图）</span><span class="lg"><i class="lg-ext"></i>«extend»</span></div>'
-            + '<div class="uc-hint">点击图中任一 UC 或左侧列表中的 UC，查看该 UC 的说明书、行为、接口与时序图。</div>';
+            + '<div class="uc-hint">参与者图标：火柴人=人员，双人=团队，齿轮=系统，楼宇=单位/组织。点击图中任一 UC 或左侧列表中的 UC，查看该 UC 的说明书、行为、接口与时序图。</div>';
         });
       }).catch(function(err){
         try { drawDiagram(name); }
