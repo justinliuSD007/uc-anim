@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.58";
+  var VER = "0.9.59";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, if: {}, ficd: {}, t4: null, srcField: null };
@@ -253,7 +253,11 @@
           } else {
             other = (it.send && it.send.length) ? it.send.join("、") : (left && left !== "GAC-A6" ? left : right);
           }
-          arr.push({ kind: kind, i: it, other: other, ucs: ucs });
+          var oitems = other ? String(other).split("、").map(function(t){
+            var isFn = /^A6-AF/.test(t);
+            return { name: isFn ? t.replace(/^A6-AF\S*\s+/, "") : t, fn: isFn };
+          }) : [];
+          arr.push({ kind: kind, i: it, other: oitems.map(function(o){ return o.name; }).join("、"), otherItems: oitems, ucs: ucs });
         });
         if (!arr.length && texts && texts.length){
           texts.forEach(function(t){ arr.push({ kind: kind, i: { id: "", code: "", name: t, dir: "", type: "", ucIds: [] }, other: "", ucs: [] }); });
@@ -280,15 +284,15 @@
           if (!it) return;
           var ucs = it.ucIds.map(function(uid){ return REF.uc[uid]; }).filter(Boolean);
           ucs.forEach(function(u){ ucsMap[u.id] = u; });
-          var others = [];
+          var otherItems = [];
           if (kind === "out"){
-            (it.recvFns || []).forEach(function(t){ others.push(t); });
-            (it.recvParties || []).forEach(function(t){ others.push(partyName(t)); });
+            (it.recvFns || []).forEach(function(t){ otherItems.push({ name: partyName(t), fn: true }); });
+            (it.recvParties || []).forEach(function(t){ otherItems.push({ name: partyName(t), fn: false }); });
           } else {
-            (it.sendFns || []).forEach(function(t){ others.push(t); });
-            (it.sendParties || []).forEach(function(t){ others.push(partyName(t)); });
+            (it.sendFns || []).forEach(function(t){ otherItems.push({ name: partyName(t), fn: true }); });
+            (it.sendParties || []).forEach(function(t){ otherItems.push({ name: partyName(t), fn: false }); });
           }
-          arr.push({ src: "ficd", kind: kind, i: { id: it.id, name: it.name, code: it.code }, other: others.join("、"), ucs: ucs, ficd: it });
+          arr.push({ src: "ficd", kind: kind, i: { id: it.id, name: it.name, code: it.code }, other: otherItems.map(function(o){ return o.name; }).join("、"), otherItems: otherItems, ucs: ucs, ficd: it });
         });
         return { list: arr, ucs: Object.keys(ucsMap).map(function(k){ return ucsMap[k]; }) };
       }
@@ -812,7 +816,15 @@
               var it = x.i;
               var isFicd = x.src === "ficd";
               var otherRaw = x.other || "未填对方";
-              var who = esc(otherRaw) + (x.other ? (/A6-AF/.test(x.other) ? '（功能）' : '（外部）') : '');
+              var oitems = x.otherItems || null;
+              var who = "";
+              if (oitems && oitems.length){
+                who = oitems.map(function(o){ return esc(o.name) + (o.fn ? '（功能）' : '（外部）'); }).join("、");
+              } else if (x.other){
+                who = esc(x.other) + (/A6-AF/.test(x.other) ? '（功能）' : '（外部）');
+              } else {
+                who = esc(otherRaw);
+              }
               var srcTag = isFicd
                 ? '<span class="if-src ficd" title="UAS级功能接口信息表（FICD）">FICD</span>'
                 : '<span class="if-src if" title="外部接口信息表（IF）">IF</span>';
