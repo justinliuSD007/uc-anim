@@ -316,6 +316,20 @@
   .if-row{flex-wrap:wrap}
   .if-row.ficd .if-name{color:#2A2F6B}
   .fh-ifb{margin-left:4px;font-size:10.5px;color:#8A919C}
+
+  .ifsec .if-list{display:flex;flex-direction:column;gap:2px;margin:2px 0 8px;border-left:2px solid #E6E9EF;padding-left:8px}
+  .ifsec .if-row{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.85;flex-wrap:nowrap;min-width:0}
+  .ifsec .if-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ifsec .if-route{margin-left:auto;flex:0 1 auto;max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ifsec .if-uc{flex:0 0 auto;font-size:10.5px;color:#8A919C;white-space:nowrap}
+  .if-tag{font-size:10px;line-height:1.5;color:#8A919C;background:#F1F3F7;border-radius:4px;padding:0 4px;white-space:nowrap;flex:0 0 auto}
+  .if-tag.abn{color:#B42318;background:#FDECEC}
+  .if-grp{margin:4px 0 0}
+  .if-grp-h{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:#3A4A72;font-weight:700;padding:4px 0;user-select:none}
+  .if-grp-h .if-caret{display:inline-block;font-size:10px;color:#8A919C;transition:transform .15s}
+  .if-grp.closed .if-caret{transform:rotate(-90deg)}
+  .if-grp.closed .if-list{display:none}
+  .if-grp-c{font-weight:400;font-size:10.5px;color:#8A919C}
 </style>
 </head>
 <body>
@@ -367,7 +381,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.54";
+const VER = "0.9.56";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
