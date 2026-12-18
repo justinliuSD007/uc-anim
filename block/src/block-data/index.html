@@ -306,6 +306,16 @@
   .ucp-follow{position:absolute;right:10px;bottom:8px;font-size:11.5px;border:1px solid #C9D2E6;background:#fff;color:#2F4F9E;border-radius:14px;padding:3px 10px;cursor:pointer;box-shadow:0 2px 8px rgba(20,30,60,.12)}
   .ucp-follow:hover{background:#F1F3FC}
   .lg-inc{background:#1D4ED8}
+
+  .if-src{font-size:9.5px;padding:0 4px;border-radius:4px;font-weight:700;letter-spacing:.2px;flex:0 0 auto;line-height:1.55;border:1px solid transparent}
+  .if-src.if{background:#EEF1F7;color:#5A6473;border-color:#DDE2EA}
+  .if-src.ficd{background:#ECEBFA;color:#42469A;border-color:#C9C6EA}
+  .if-legend{margin-left:4px;font-size:10.5px;color:#8A919C;font-weight:400;display:inline-flex;align-items:center;gap:3px}
+  .if-legend .if-sep{margin:0 4px;color:#C3C8D2}
+  .if-meta{font-size:10.5px;color:#8A919C;flex:0 0 auto;white-space:nowrap}
+  .if-row{flex-wrap:wrap}
+  .if-row.ficd .if-name{color:#2A2F6B}
+  .fh-ifb{margin-left:4px;font-size:10.5px;color:#8A919C}
 </style>
 </head>
 <body>
@@ -357,7 +367,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.52";
+const VER = "0.9.54";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
