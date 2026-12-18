@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.54";
+  var VER = "0.9.56";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var tableTitle = "", tableId = "";
   var REF = { beh: {}, uc: {}, domain: {}, if: {}, ficd: {}, t4: null, srcField: null };
@@ -779,49 +779,56 @@
 
     function ifBlock(title, pack, empty){
       if (!pack.list.length) return '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（0）</span></h5><div class="d-empty">' + empty + '</div></div>';
-      var byUc = {}, order = [];
-      pack.list.forEach(function(x){
-        if (!x.ucs.length){
-          if (order.indexOf("_none") < 0) order.push("_none");
-          (byUc["_none"] = byUc["_none"] || []).push(x);
-        }
-        x.ucs.forEach(function(u){
-          if (order.indexOf(u.id) < 0) order.push(u.id);
-          (byUc[u.id] = byUc[u.id] || []).push(x);
-        });
-      });
       var ifN = 0, ficdN = 0;
       pack.list.forEach(function(x){ if (x.src === "ficd") ficdN++; else ifN++; });
       var legend = (ifN || ficdN)
         ? '<span class="if-legend"><span class="if-src if" title="外部接口信息表（IF）">IF</span>' + ifN + ' 条<span class="if-sep">·</span><span class="if-src ficd" title="UAS级功能接口信息表（FICD）">FICD</span>' + ficdN + ' 条</span>'
         : '';
-      var html = '<div class="d-sec ro"><h5><span class="sec-t">' + title + '（' + pack.list.length + '）</span>' + legend + '</h5>';
-      order.forEach(function(k){
-        var u = k === "_none" ? null : REF.uc[k];
-        html += '<div class="beh-group"><div class="bg-h">'
-          + (u ? '<span class="uc-link" data-uc="' + u.id + '">' + esc(u.code + " " + u.name) + '</span>' + (u.domain ? ' <span class="dom">' + esc(u.domain) + '</span>' : "") : "未关联 UC")
-          + '</div><div class="if-list">'
-          + byUc[k].map(function(x){
+      var total = pack.list.length;
+      // 按「发出 / 接收」分组；每个接口只列一次（不再按 UC 重复）
+      var groups = { out: [], in: [] };
+      pack.list.forEach(function(x){ (groups[x.kind] || (groups[x.kind] = [])).push(x); });
+      ["out", "in"].forEach(function(k){
+        groups[k].sort(function(a, b){
+          var af = a.src === "ficd" ? 1 : 0, bf = b.src === "ficd" ? 1 : 0;
+          if (af !== bf) return af - bf;
+          return String(a.i.name || "").localeCompare(String(b.i.name || ""), "zh-Hans-CN", { numeric: true });
+        });
+      });
+      var closed = total > 12;
+      var html = '<div class="d-sec ro ifsec"><h5><span class="sec-t">' + title + '（' + total + '）</span>' + legend + '</h5>';
+      ["out", "in"].forEach(function(k){
+        var arr = groups[k];
+        if (!arr || !arr.length) return;
+        var nIf = arr.filter(function(x){ return x.src !== "ficd"; }).length;
+        var nF = arr.length - nIf;
+        html += '<div class="if-grp' + (closed ? " closed" : "") + '">'
+          + '<div class="if-grp-h"><span class="if-caret">▾</span><span class="if-grp-t">' + (k === "out" ? "发出" : "接收") + '</span>'
+          + '<span class="if-grp-c">IF ' + nIf + ' · FICD ' + nF + '</span></div>'
+          + '<div class="if-list">'
+          + arr.map(function(x){
               var it = x.i;
-              var isFn = /A6-AF/.test(x.other || "");
-              var who = esc(x.other || "未填对方") + (x.other ? (isFn ? '（功能）' : '（外部）') : '');
-              var dirTag = x.kind === "out" ? '<span class="if-dir out">发出</span>' : '<span class="if-dir in">接收</span>';
               var isFicd = x.src === "ficd";
+              var otherRaw = x.other || "未填对方";
+              var who = esc(otherRaw) + (x.other ? (/A6-AF/.test(x.other) ? '（功能）' : '（外部）') : '');
               var srcTag = isFicd
                 ? '<span class="if-src ficd" title="UAS级功能接口信息表（FICD）">FICD</span>'
                 : '<span class="if-src if" title="外部接口信息表（IF）">IF</span>';
-              var extra = "";
-              if (isFicd && x.ficd){
-                var bits = [];
-                if (x.ficd.cat) bits.push(x.ficd.cat);
-                if (x.ficd.type) bits.push(x.ficd.type);
-                if (x.ficd.origIf) bits.push("原 " + x.ficd.origIf);
-                if (bits.length) extra = '<span class="if-meta">' + esc(bits.join(" · ")) + '</span>';
-              }
-              var route = x.kind === "out"
-                ? '<span class="if-route">本功能 <b>→</b> ' + who + '</span>'
-                : '<span class="if-route">' + who + ' <b>→</b> 本功能</span>';
-              return '<div class="if-row' + (isFicd ? " ficd" : "") + '">' + srcTag + dirTag + '<span class="if-name">' + esc(it.name || it.code || "") + '</span>' + extra + route + '</div>';
+              var extras = "";
+              if (isFicd && x.ficd && x.ficd.origIf) extras += '<span class="if-tag" title="来自 A06 原接口">原 ' + esc(x.ficd.origIf) + '</span>';
+              var nm = it.name || it.code || "";
+              var ucTitle = x.ucs && x.ucs.length ? x.ucs.map(function(u){ return u.code + " " + u.name; }).join("；") : "";
+              var tip = nm + (ucTitle ? " ｜ UC：" + ucTitle : "");
+              if (isFicd && x.ficd) tip += " ｜ 类别：" + (x.ficd.cat || "—") + " · 类型：" + (x.ficd.type || "—");
+              // 直接体现发出方 → 接收方：发出组「本功能 → 对方」，接收组「对方 → 本功能」
+              var route = k === "out"
+                ? "本功能 <b>→</b> " + who
+                : who + " <b>→</b> 本功能";
+              return '<div class="if-row' + (isFicd ? " ficd" : "") + '">' + srcTag
+                + '<span class="if-name" title="' + esc(tip) + '">' + esc(nm) + '</span>'
+                + extras
+                + '<span class="if-route" title="' + esc(otherRaw) + '">' + route + '</span>'
+                + '</div>';
             }).join("")
           + '</div></div>';
       });
@@ -846,6 +853,9 @@
         + ((F.ifOut || F.ifIn) ? ifBlock("接口", n.ifAll, "无") : '')
         + (n.children.length ? sectionRO("下级功能（" + n.children.length + "）", ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无")) : '');
 
+      d.querySelectorAll(".if-grp-h").forEach(function(h){
+        h.onclick = function(){ h.parentNode.classList.toggle("closed"); };
+      });
       d.querySelectorAll(".mini-edit").forEach(function(btn){
         btn.onclick = function(){
           var sec = btn.closest(".d-sec");
