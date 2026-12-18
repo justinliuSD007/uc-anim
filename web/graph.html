@@ -366,6 +366,13 @@
   .archsec .arch-tab:last-child{border-right:0}
   .archsec .arch-tab.on{background:#42469A;color:#fff;font-weight:600}
   .arch-sw.rel{background:#DCEBFF;border:1px solid #2E5A96}
+
+  .archsec .arch-wrap.arch-global-wrap{cursor:grab}
+  .arch-zoom-body{cursor:grab}
+
+  .archsec svg text.lbl{transition:font-size .12s}
+  .archsec .arch-label text.lbl-hover, .arch-zoom-body .arch-label text.lbl-hover{font-size:16px}
+  .archsec svg text.lbl.lbl-hover, .arch-zoom-body svg text.lbl.lbl-hover{font-size:15px}
 </style>
 </head>
 <body>
@@ -417,7 +424,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.82";
+const VER = "0.9.95";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
