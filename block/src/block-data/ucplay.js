@@ -187,10 +187,18 @@
         el("circle", { cx: cx0 - 7, cy: y + 15, r: 9, fill: isNow ? "#AB3E90" : "#9aa3b2" }, g);
         text(g, cx0 - 7, y + 19, String(st.num), 10, "#fff", "middle", "700");
         var lbl = (st.text || "") + (st.code ? "（" + st.code + "）" : "");
-        var est = lbl.length * 14.2 + 12;
-        var tx = cx0 + 7;
-        if (tx + est > W - pad) tx = Math.max(pad + 6, W - pad - est - 6);
-        if (isNow) el("rect", { x: tx - 4, y: y - 22, width: est, height: 24, rx: 5, fill: "#F6E8F3" }, g);
+        var est = 0;
+        for (var ci = 0; ci < lbl.length; ci++) est += lbl.charCodeAt(ci) > 255 ? 14 : 7.8;
+        var tx;
+        if (x1 === x2){
+          // 自调用：标签单行居中放在循环箭头正上方（超出画布边缘时向里收）
+          tx = Math.round(x1 + 31 - est / 2);
+          tx = Math.max(pad + 6, Math.min(tx, W - pad - est));
+        } else {
+          tx = cx0 + 7;
+          if (tx + est > W - pad) tx = Math.max(Math.min(x1, x2) + 12, W - pad - est - 6);
+        }
+        if (isNow) el("rect", { x: tx - 4, y: y - 22, width: est + 8, height: 24, rx: 5, fill: "#F6E8F3" }, g);
         text(g, tx, y - 8, lbl, 14, color, "start", isNow ? "700" : "400");
       } else if (st.kind === "note"){
         el("rect", { x: pad + 36, y: y - 15, width: W - pad * 2 - 72, height: 30, rx: 3, fill: isNow ? "#FFF8E6" : "#FFFDF6", stroke: "#C9A227", "stroke-width": 1 }, g);
