@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.126";
+  var VER = "0.9.127";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1693,9 +1693,16 @@
       });
       document.addEventListener("keydown", onKey);
       if (prefWidth) fitW(); else {
+        var wrapEl = src.parentNode;
+        var fx0 = parseFloat(wrapEl.getAttribute("data-fx") || ""), fy0 = parseFloat(wrapEl.getAttribute("data-fy") || "");
         fitWin();
-        // 总图很大：默认「适应窗口」后略微放大一点，既能看全貌，也保留下拖拽平移的余量
-        if (zoom < 0.8){ zoom = Math.min(3, zoom * 1.18); apply(); }
+        if (isFinite(fx0) && isFinite(fy0)){
+          // 总图很大：点开后聚焦到当前功能（放大到约 62%，以当前块为中心）
+          zoom = Math.max(zoom, Math.min(1, 0.62));
+          apply();
+          body.scrollLeft = Math.max(0, fx0 * zoom - body.clientWidth / 2);
+          body.scrollTop = Math.max(0, fy0 * zoom - body.clientHeight / 2);
+        } else if (zoom < 0.8){ zoom = Math.min(3, zoom * 1.18); apply(); }
       }
     }
 
