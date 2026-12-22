@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.122";
+  var VER = "0.9.123";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1199,9 +1199,9 @@
             var lh = 13.2, th = lines.length * lh + 14, ty = p.y + (BH - th) / 2;
             blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
               + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="8" fill="none" stroke="#6C70C9" stroke-opacity="0.55" stroke-width="2.2"/>' : '')
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#42469A" : rel[code] ? "#E4DCF8" : "#E9F1FC") + '" stroke="' + (isCur ? "#1E2366" : rel[code] ? "#6C5CB5" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
-              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="' + (isCur ? "#C9D1F5" : rel[code] ? "#5B4E96" : "#5A6E8C") + '">' + esc(code) + '</text>'
-              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="' + (isCur ? "#FFFFFF" : rel[code] ? "#2A2350" : "#1B2B45") + '">' + esc(ln) + '</text>'; }).join("")
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#42469A" : rel[code] ? "#B6BAE8" : "#E9F1FC") + '" stroke="' + (isCur ? "#1E2366" : rel[code] ? "#3F4494" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
+              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="' + (isCur ? "#C9D1F5" : rel[code] ? "#434A8F" : "#5A6E8C") + '">' + esc(code) + '</text>'
+              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="' + (isCur ? "#FFFFFF" : rel[code] ? "#1A1D4D" : "#1B2B45") + '">' + esc(ln) + '</text>'; }).join("")
               + '</g>');
           } else {
             blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + ((sysMode || rel[code]) ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
@@ -1218,7 +1218,7 @@
       if (sysMode) return '<div class="archsec sys-arch" data-sys="1">' + svg + '</div>';
       return '<div class="d-sec ro archsec">' + archHead(sub)
         + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
-        + '<div class="arch-legend"><span><i class="arch-sw" style="background:#42469A;border:1px solid #1E2366"></i>当前功能</span><span><i class="arch-sw" style="background:#E4DCF8;border:1px solid #6C5CB5"></i>相关功能</span><span><i class="arch-sw" style="background:#E9F1FC;border:1px solid #2E5A96"></i>其他功能（低亮）</span><span><i class="arch-sw" style="background:#D6EDDD;border:1px solid #3C8F5A"></i>相关方</span>'
+        + '<div class="arch-legend"><span><i class="arch-sw" style="background:#42469A;border:1px solid #1E2366"></i>当前功能</span><span><i class="arch-sw" style="background:#B6BAE8;border:1px solid #3F4494"></i>相关功能</span><span><i class="arch-sw" style="background:#E9F1FC;border:1px solid #2E5A96"></i>其他功能（低亮）</span><span><i class="arch-sw" style="background:#D6EDDD;border:1px solid #3C8F5A"></i>相关方</span>'
         + '<span style="color:#0B6B3A">——▶ 流入/接收</span><span style="color:#8C1268">——▶ 发出</span>'
         + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
         + '</div>';
