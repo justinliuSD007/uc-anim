@@ -378,6 +378,12 @@
   #archEdgeTip .t{font-weight:600;margin-bottom:2px}
   #archEdgeTip .c{color:#5A6473;font-size:11px}
   .archsec .arch-edge:hover path{stroke-width:2.4}
+
+  #archEdgeTip.in .t{color:#1F6D31}
+  #archEdgeTip.out .t{color:#33397F}
+  #archEdgeTip .dtag{display:inline-block;padding:0 5px;border-radius:3px;font-size:11px;margin-right:5px;font-weight:600}
+  #archEdgeTip .dtag.in{background:#E6F2E8;color:#1F6D31}
+  #archEdgeTip .dtag.out{background:#E8E9F7;color:#33397F}
 </style>
 </head>
 <body>
@@ -429,7 +435,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.117";
+const VER = "0.9.119";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
