@@ -1,4 +1,13 @@
 # U
+## 功能可视化 v3.0.19 — 2026-12-22
+
+**修复：鼠标移出浏览器（任务栏等）后连线悬停浮层不消失（页面 v0.9.120）**
+
+- 原先只靠 SVG 元素的 mouseleave 隐藏浮层；指针移到窗口外时它不一定触发
+- 补了 4 个兜底隐藏：document / documentElement 的 mouseleave、document mouseout 且 relatedTarget 为空、window blur、mousemove 坐标越出窗口（clientX/Y ≤0 或 ≥ innerWidth/Height）
+- 生效范围：总图、总图弹层、单功能图的所有连线悬停浮层
+- 上传版本：功能可视化 3.0.19；UC动画渲染 1.0.10 未变
+
 ## 功能可视化 v3.0.18 — 2026-12-22
 
 **新增「功能架构总图」入口；总图恢复线上 FICD 编号+名称标签；接收/发出区分；Ctrl+滚轮缩放（页面 v0.9.119）**
