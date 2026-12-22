@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.116";
+  var VER = "0.9.117";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1148,11 +1148,18 @@
         var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
         var fdata = e.items.map(function(it){ return (it.code || "") + "|" + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("\n");
         var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '"';
+        // 线上 ⓘ 标记：提示鼠标移上去可看 FICD（放路径中点）
+        var totL = 0, pi;
+        for (pi = 1; pi < pts.length; pi++) totL += Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
+        var halfL = totL / 2, accL = 0, bmx = pts[0].x, bmy = pts[0].y;
+        for (pi = 1; pi < pts.length; pi++){ var sl = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y); if (sl > 0 && accL + sl >= halfL){ var bt = (halfL - accL) / sl; bmx = pts[pi - 1].x + (pts[pi].x - pts[pi - 1].x) * bt; bmy = pts[pi - 1].y + (pts[pi].y - pts[pi - 1].y) * bt; break; } accL += sl; }
+        var bcol = isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#8A98B0";
+        var badge = '<g class="edge-badge"><circle cx="' + bmx.toFixed(1) + '" cy="' + bmy.toFixed(1) + '" r="5.6" fill="#FBF9F3" stroke="' + bcol + '" stroke-width="1"/><text x="' + bmx.toFixed(1) + '" y="' + (bmy + 3).toFixed(1) + '" font-size="8.5" font-weight="700" fill="' + bcol + '" text-anchor="middle">i</text></g>';
         if (isHi){
           var col = e.from === cur ? "#42469A" : "#2E7D32";
-          hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + '</g>');
+          hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + badge + '</g>');
         } else {
-          dimPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + '</g>');
+          dimPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + badge + '</g>');
         }
       });
 
@@ -1280,7 +1287,7 @@
         + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw cur"></i>当前功能</span><span><i class="arch-sw rel"></i>相关功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
         + '<span style="color:#2E7D32">——▶ 流入当前功能</span><span style="color:#42469A">——▶ 当前功能发出</span>'
-        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 高亮线标承载数据，悬停放大 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
+        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
         + '</div>';
     }
 
