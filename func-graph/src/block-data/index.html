@@ -373,6 +373,11 @@
   .archsec svg text.lbl{transition:font-size .12s}
   .archsec .arch-label text.lbl-hover, .arch-zoom-body .arch-label text.lbl-hover{font-size:16px}
   .archsec svg text.lbl.lbl-hover, .arch-zoom-body svg text.lbl.lbl-hover{font-size:15px}
+
+  #archEdgeTip{position:fixed;z-index:99999;background:#fff;border:1px solid #D5DAE5;border-radius:6px;padding:6px 10px;font-size:12px;line-height:1.6;color:#1F2328;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:460px;pointer-events:none;display:none}
+  #archEdgeTip .t{font-weight:600;margin-bottom:2px}
+  #archEdgeTip .c{color:#5A6473;font-size:11px}
+  .archsec .arch-edge:hover path{stroke-width:2.4}
 </style>
 </head>
 <body>
@@ -424,7 +429,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.115";
+const VER = "0.9.116";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
