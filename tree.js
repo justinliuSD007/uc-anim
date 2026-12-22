@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.125";
+  var VER = "0.9.126";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1094,7 +1094,7 @@
       allCodes.forEach(function(code){
         ["L", "R"].forEach(function(side){
           var ps = ports[code][side];
-          ps.sort(function(a, b){ return (a.otherRow - b.otherRow) || (a.otherCol - b.otherCol) || (a.e - b.e); });
+          ps.sort(function(a, b){ var ka = a.kind === "out" ? 0 : 1, kb = b.kind === "out" ? 0 : 1; if (ka !== kb) return ka - kb; return (a.otherRow - b.otherRow) || (a.otherCol - b.otherCol) || (a.e - b.e); });
           var m = ps.length, span = (m - 1) * PS;
           var y0 = rect[code].y + (BH - span) / 2 + colYOff(rect[code].c);
           ps.forEach(function(p, j){ portY[p.e + "|" + (p.kind === "out" ? "u" : "v")] = y0 + j * PS; });
