@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.124";
+  var VER = "0.9.125";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1211,16 +1211,50 @@
         });
       });
 
+      /* ---- 11. 交叉跨越：横向在上；交点处竖线断开、横线做小拱桥 ---- */
+      var crossMarks = [];
+      for (var ca = 0; ca < E.length; ca++){
+        var pA = paths[E[ca].i];
+        for (var cb = ca + 1; cb < E.length; cb++){
+          var pB = paths[E[cb].i];
+          for (var sa = 1; sa < pA.length; sa++){
+            var A0 = pA[sa - 1], A1 = pA[sa];
+            var Ah = Math.abs(A0.y - A1.y) < 0.01;
+            for (var sb = 1; sb < pB.length; sb++){
+              var B0 = pB[sb - 1], B1 = pB[sb];
+              var Bh = Math.abs(B0.y - B1.y) < 0.01;
+              if (Ah === Bh) continue;
+              var hE = Ah ? E[ca] : E[cb];
+              var hseg = Ah ? [A0, A1] : [B0, B1];
+              var vseg = Ah ? [B0, B1] : [A0, A1];
+              var hx0 = Math.min(hseg[0].x, hseg[1].x), hx1 = Math.max(hseg[0].x, hseg[1].x);
+              var vy0 = Math.min(vseg[0].y, vseg[1].y), vy1 = Math.max(vseg[0].y, vseg[1].y);
+              var cx0 = vseg[0].x, cy0 = hseg[0].y;
+              if (cx0 > hx0 + 0.5 && cx0 < hx1 - 0.5 && cy0 > vy0 + 0.5 && cy0 < vy1 - 0.5){
+                var hHi = !sysMode && (hE.from === cur || hE.to === cur);
+                var hcol, hw, hop;
+                if (sysMode){ hcol = "#6B7FA3"; hw = 1.1; hop = ""; }
+                else if (hHi){ hcol = hE.from === cur ? "#B01E8A" : "#0B8A47"; hw = 1.3; hop = ""; }
+                else { hcol = "#B6C0D2"; hw = 0.9; hop = ' opacity="0.26"'; }
+                var rr = 5.6, pts = [];
+                for (var kk = 0; kk <= 6; kk++){ var aa = Math.PI * (1 - kk / 6); pts.push((cx0 + rr * Math.cos(aa)).toFixed(1) + "," + (cy0 - rr * Math.sin(aa)).toFixed(1)); }
+                crossMarks.push('<g class="cross-hop"><circle cx="' + cx0.toFixed(1) + '" cy="' + cy0.toFixed(1) + '" r="' + (rr + 0.4) + '" fill="#FBF9F3"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + hcol + '" stroke-width="' + hw + '"' + hop + ' stroke-linecap="round" stroke-linejoin="round"/></g>');
+              }
+            }
+          }
+        }
+      }
+
       var sub = "全系统 · " + fns.length + " 个二级功能 · " + parties.length + " 个相关方 · " + Object.keys(edges).length + " 对关系（" + totalF + " 条 FICD）｜按一级功能分列 · 正交走线 · 当前功能高亮";
       var curP = rect[cur];
       var fpx = curP ? curP.x + curP.w / 2 : TW / 2, fpy = curP ? curP.y + curP.h / 2 : TH / 2;
-      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + sysPaths.join("") + blocks.join("") + hiPaths.join("") + labels.join("") + '</svg>';
+      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + sysPaths.join("") + blocks.join("") + hiPaths.join("") + crossMarks.join("") + labels.join("") + '</svg>';
       if (sysMode) return '<div class="archsec sys-arch" data-sys="1">' + svg + '</div>';
       return '<div class="d-sec ro archsec">' + archHead(sub)
         + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw" style="background:#42469A;border:1px solid #1E2366"></i>当前功能</span><span><i class="arch-sw" style="background:#B6BAE8;border:1px solid #3F4494"></i>相关功能</span><span><i class="arch-sw" style="background:#E9F1FC;border:1px solid #2E5A96"></i>其他功能（低亮）</span><span><i class="arch-sw" style="background:#D6EDDD;border:1px solid #3C8F5A"></i>相关方</span>'
         + '<span style="color:#0B6B3A">——▶ 流入/接收</span><span style="color:#8C1268">——▶ 发出</span>'
-        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
+        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 交叉处横线跨竖线（小拱桥）· 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
         + '</div>';
     }
 
