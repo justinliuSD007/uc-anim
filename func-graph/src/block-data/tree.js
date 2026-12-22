@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.117";
+  var VER = "0.9.119";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -410,8 +410,8 @@
       + '<div class="tree-tools">'
       + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
       + '<button id="onlyGap">只看缺口 ' + gapCount + '</button>'
-      + '<button id="gapList">缺口清单</button></div>'
-      + '<div class="tlegend"><span class="lg"><i class="lg1"></i>一级功能</span><span class="lg"><i class="lg2"></i>二级功能</span><span class="lg"><i class="lgg"></i>有缺口</span></div>';
+      + '<button id="gapList">缺口清单</button><button id="sysArchBtn">功能架构总图</button></div>'
+      + '<div class="tlegend"><span class="lg"><i class="lg1"></i>一级功能</span><span class="lg"><i class="lg2"></i>二级功能</span></div>';
     side.appendChild(head);
 
     var body = document.createElement("div");
@@ -867,7 +867,7 @@
     /* ---------- 功能架构图（BDD 风格）：左侧上游 → 本功能 → 右侧下游；折线箭头 + 线上写承载数据 ---------- */
     /* ---------- 全系统总图：当前功能居中 → 直接相关按「发出/接收」分列左右 → 其余环绕外圈；块大小按连接数；直线直连不重合，跨中心的长线绕行 ---------- */
     /* ---------- 全系统总图：按一级功能分列（组内按编号连续）· 行按连线对齐 · 正交走廊走线（横平竖直，不斜穿、不穿块、不重合） ---------- */
-    function globalArchBlock(n){
+    function globalArchBlock(n, sysMode){
       function shortP(t){ return String(t || "").replace(/^[A-Za-z0-9_-]+\s+/, ""); }
       function wrapPx(str, maxPx, fs){
         str = String(str || ""); var lines = [], cur = "", w = 0;
@@ -893,7 +893,7 @@
         froms.forEach(function(a){ tos.forEach(function(b){ if (!a || !b || a === b) return; var k = a + "|" + b; (edges[k] = edges[k] || { from: a, to: b, items: [] }).items.push(it); }); });
       });
       var fn = {}; list.forEach(function(x){ if (x.level === "二级功能") fn[x.code] = x; });
-      var cur = n.code;
+      var cur = sysMode ? "__SYS__" : n.code;
       var fns = Object.keys(fn).sort();
       var pset = {}; Object.keys(edges).forEach(function(k){ var e = edges[k]; if (!fn[e.from]) pset[e.from] = 1; if (!fn[e.to]) pset[e.to] = 1; });
       var parties = Object.keys(pset).sort();
@@ -1136,7 +1136,7 @@
       });
 
       /* ---- 8. 画线（高亮：流入绿 / 发出紫；其余淡线），箭头在入块边界 ---- */
-      var dimPaths = [], hiPaths = [];
+      var dimPaths = [], hiPaths = [], sysPaths = [];
       E.forEach(function(e){
         var pts = paths[e.i];
         var d = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
@@ -1144,17 +1144,18 @@
         var last = pts[pts.length - 1], prev = pts[pts.length - 2];
         var ux = last.x - prev.x, uy = last.y - prev.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
         var isHi = e.from === cur || e.to === cur;
-        var tipCol = isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0";
+        var tipCol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0";
         var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
         var fdata = e.items.map(function(it){ return (it.code || "") + "|" + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("\n");
-        var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '"';
+        var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '" data-dir="' + (sysMode ? "" : (e.to === cur ? "in" : (e.from === cur ? "out" : ""))) + '"';
         // 线上 ⓘ 标记：提示鼠标移上去可看 FICD（放路径中点）
         var totL = 0, pi;
         for (pi = 1; pi < pts.length; pi++) totL += Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
         var halfL = totL / 2, accL = 0, bmx = pts[0].x, bmy = pts[0].y;
         for (pi = 1; pi < pts.length; pi++){ var sl = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y); if (sl > 0 && accL + sl >= halfL){ var bt = (halfL - accL) / sl; bmx = pts[pi - 1].x + (pts[pi].x - pts[pi - 1].x) * bt; bmy = pts[pi - 1].y + (pts[pi].y - pts[pi - 1].y) * bt; break; } accL += sl; }
-        var bcol = isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#8A98B0";
+        var bcol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#8A98B0";
         var badge = '<g class="edge-badge"><circle cx="' + bmx.toFixed(1) + '" cy="' + bmy.toFixed(1) + '" r="5.6" fill="#FBF9F3" stroke="' + bcol + '" stroke-width="1"/><text x="' + bmx.toFixed(1) + '" y="' + (bmy + 3).toFixed(1) + '" font-size="8.5" font-weight="700" fill="' + bcol + '" text-anchor="middle">i</text></g>';
+        if (sysMode){ sysPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#6B7FA3" stroke-width="1.1" stroke-linejoin="round"/>' + tip + badge + '</g>'); return; }
         if (isHi){
           var col = e.from === cur ? "#42469A" : "#2E7D32";
           hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + badge + '</g>');
@@ -1167,7 +1168,7 @@
       function lblw(s){ var w = 0; for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? 9.7 : 5.5; return w; }
       function edgeLabelLines(e){
         if (e.items.length > 4) return [e.items.length + " 条 FICD"];
-        return e.items.map(function(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, ""); });
+        return e.items.map(function(it){ return (it.code ? it.code + " " : "") + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); });
       }
       function boxOverlap(a, b, pad){
         var ix = Math.min(a.x + a.w, b.x + b.w + pad) - Math.max(a.x, b.x - pad);
@@ -1206,7 +1207,6 @@
       var blockRects = [];
       allCodes.forEach(function(c){ blockRects.push(rect[c]); });
       var placedL = [], labels = [];
-      hiList.length = 0; // 静态标签停用：改为悬停连线显示 FICD 编号与名称
       hiList.forEach(function(lb){
         var pts = paths[lb.e.i];
         var segs = [];
@@ -1262,7 +1262,7 @@
         arr.forEach(function(nd){
           var code = nd.code, p = rect[code];
           if (fn[code]){
-            var isCur = code === cur, unrel = !isCur && !rel[code];
+            var isCur = code === cur, unrel = !sysMode && !isCur && !rel[code];
             var lines = wrapPx(fn[code].name, BW - 22, FS);
             var lh = 13.2, th = lines.length * lh + 14, ty = p.y + (BH - th) / 2;
             blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
@@ -1272,8 +1272,8 @@
               + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="#1B2B45">' + esc(ln) + '</text>'; }).join("")
               + '</g>');
           } else {
-            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (rel[code] ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (rel[code] ? "#DCEBFF" : "#E9F6EC") + '" stroke="#6BAF80" stroke-width="1.2"/>'
+            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + ((sysMode || rel[code]) ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (sysMode ? "#E9F6EC" : rel[code] ? "#DCEBFF" : "#E9F6EC") + '" stroke="#6BAF80" stroke-width="1.2"/>'
               + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (p.y + BH / 2 + 4).toFixed(1) + '" font-size="11.3" font-weight="600" fill="#1E5E33">' + esc(tcut(code, 8)) + '</text></g>');
           }
         });
@@ -1282,7 +1282,8 @@
       var sub = "全系统 · " + fns.length + " 个二级功能 · " + parties.length + " 个相关方 · " + Object.keys(edges).length + " 对关系（" + totalF + " 条 FICD）｜按一级功能分列 · 正交走线 · 当前功能高亮";
       var curP = rect[cur];
       var fpx = curP ? curP.x + curP.w / 2 : TW / 2, fpy = curP ? curP.y + curP.h / 2 : TH / 2;
-      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + blocks.join("") + hiPaths.join("") + labels.join("") + '</svg>';
+      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + sysPaths.join("") + blocks.join("") + hiPaths.join("") + labels.join("") + '</svg>';
+      if (sysMode) return '<div class="archsec sys-arch" data-sys="1">' + svg + '</div>';
       return '<div class="d-sec ro archsec">' + archHead(sub)
         + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw cur"></i>当前功能</span><span><i class="arch-sw rel"></i>相关功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
@@ -1447,7 +1448,11 @@
         var tipList = g.agg
           ? g.items.map(function(it){ return (it.code || "") + " " + label(it); })
           : [(g.items[a.i] && g.items[a.i].code ? g.items[a.i].code + " " : "") + (g.items[a.i] ? label(g.items[a.i]) : "")];
-        edges.push('<g class="arch-edge"><title>' + esc((isIn ? "接收：" : "发出：") + g.name + "\n" + tipList.join("\n")) + '</title>'
+        var fitems = g.agg ? g.items : (g.items[a.i] ? [g.items[a.i]] : []);
+        var fdataS = fitems.map(function(it){ return (it.code || "") + "|" + (it.data || label(it) || ""); }).join("\n");
+        var sfrom = isIn ? g.name : (n.code + " " + n.name);
+        var sto = isIn ? (n.code + " " + n.name) : g.name;
+        edges.push('<g class="arch-edge" data-from="' + esc(sfrom) + '" data-to="' + esc(sto) + '" data-ficd="' + esc(fdataS) + '" data-dir="' + (isIn ? "in" : "out") + '"><title>' + esc((isIn ? "接收：" : "发出：") + g.name + "\n" + tipList.join("\n")) + '</title>'
           + '<path d="' + rpath(isIn ? pts : pts) + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' + tip + '</g>');
 
         // 标签：画在水平连线上方、间隙正中（居中）
@@ -1536,6 +1541,106 @@
       });
     }
 
+    function bindEdgeTips(root){
+      var tipEl = document.getElementById("archEdgeTip");
+      if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
+      root.querySelectorAll(".arch-edge").forEach(function(g){
+        g.style.cursor = "pointer";
+        g.addEventListener("mouseenter", function(){
+          var frm = g.getAttribute("data-from") || "", to = g.getAttribute("data-to") || "";
+          var dir = g.getAttribute("data-dir") || "";
+          var tag = dir === "in" ? '<span class="dtag in">接收</span>' : dir === "out" ? '<span class="dtag out">发出</span>' : "";
+          var lines = (g.getAttribute("data-ficd") || "").split("\n").filter(function(x){ return x; });
+          tipEl.innerHTML = '<div class="t">' + tag + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
+          tipEl.className = dir === "in" ? "in" : dir === "out" ? "out" : "";
+          tipEl.style.display = "block";
+        });
+        g.addEventListener("mousemove", function(ev){
+          var x = ev.clientX + 14, y = ev.clientY + 14;
+          if (x + 420 > window.innerWidth) x = ev.clientX - 420;
+          if (y + 140 > window.innerHeight) y = ev.clientY - 140;
+          tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
+        });
+        g.addEventListener("mouseleave", function(){ tipEl.style.display = "none"; });
+      });
+    }
+
+    function enableCtrlWheelZoom(el){
+      el.addEventListener("wheel", function(ev){
+        if (!ev.ctrlKey) return;
+        var svg = el.querySelector("svg"); if (!svg) return;
+        ev.preventDefault();
+        var vb = (svg.getAttribute("viewBox") || "0 0 662 400").split(/\s+/).map(Number);
+        var W = vb[2] || 662, H = vb[3] || 400;
+        var cur = parseFloat(el.getAttribute("data-zoom") || "1") || 1;
+        var nz = Math.max(0.3, Math.min(4, cur * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        var r = el.getBoundingClientRect();
+        var px = (ev.clientX - r.left + el.scrollLeft) / (W * cur), py = (ev.clientY - r.top + el.scrollTop) / (H * cur);
+        el.setAttribute("data-zoom", nz);
+        svg.style.width = Math.round(W * nz) + "px";
+        svg.style.height = Math.round(H * nz) + "px";
+        svg.style.maxWidth = "none";
+        el.scrollLeft = px * W * nz - (ev.clientX - r.left);
+        el.scrollTop = py * H * nz - (ev.clientY - r.top);
+      }, { passive: false });
+    }
+
+    function openSysArch(){
+      var old = document.getElementById("sysArchMask");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var host = document.createElement("div");
+      host.innerHTML = globalArchBlock({ code: "__SYS__", name: "全系统" }, true);
+      var srcSvg = host.querySelector("svg"); if (!srcSvg) return;
+      var vb = (srcSvg.getAttribute("viewBox") || "0 0 1000 800").split(/\s+/).map(Number);
+      var W = vb[2] || 1000, H = vb[3] || 800;
+      var mask = document.createElement("div");
+      mask.id = "sysArchMask"; mask.className = "arch-zoom-mask";
+      mask.innerHTML = '<div class="arch-zoom-box">'
+        + '<div class="arch-zoom-head"><b>功能架构总图</b><span class="arch-zoom-tip">全系统 · 所有功能与相关方正常显示 · 鼠标移上连线显示 FICD 编号与名称 · Ctrl+滚轮缩放</span>'
+        + '<span class="arch-zoom-ctl"><button type="button" data-z="out" title="缩小">−</button><span class="arch-zoom-pct"></span><button type="button" data-z="in" title="放大">＋</button><button type="button" data-z="fitwin">适应窗口</button><button type="button" data-z="fit">适应宽度</button><button type="button" data-z="close">关闭</button></span></div>'
+        + '<div class="arch-zoom-body"></div></div>';
+      document.body.appendChild(mask);
+      var body = mask.querySelector(".arch-zoom-body");
+      var stage = document.createElement("div"); stage.className = "arch-zoom-stage"; body.appendChild(stage);
+      var svg = srcSvg.cloneNode(true); svg.removeAttribute("style"); svg.style.display = "block"; svg.style.maxWidth = "none"; stage.appendChild(svg);
+      enablePan(body);
+      bindEdgeTips(svg);
+      var zoom = 1;
+      function apply(){ svg.style.width = Math.round(W * zoom) + "px"; svg.style.height = Math.round(H * zoom) + "px"; mask.querySelector(".arch-zoom-pct").textContent = Math.round(zoom * 100) + "%"; }
+      function fitW(){ zoom = Math.max(0.2, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
+      function fitWin(){ var zw = (body.clientWidth - 32) / W, zh = (body.clientHeight - 32) / H; zoom = Math.max(0.2, Math.min(3, Math.min(zw, zh))); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
+      function close(){ document.removeEventListener("keydown", onKey); if (mask.parentNode) mask.parentNode.removeChild(mask); }
+      function onKey(ev){ if (ev.key === "Escape") close(); }
+      mask.querySelectorAll("button[data-z]").forEach(function(btn){ btn.onclick = function(){
+        var z = btn.getAttribute("data-z");
+        if (z === "close") return close();
+        if (z === "in") zoom = Math.min(4, zoom * 1.25);
+        else if (z === "out") zoom = Math.max(0.2, zoom / 1.25);
+        else if (z === "fit") return fitW();
+        else if (z === "fitwin") return fitWin();
+        apply();
+      }; });
+      mask.onclick = function(ev){ if (ev.target === mask) close(); };
+      body.addEventListener("wheel", function(ev){
+        if (!ev.ctrlKey) return;
+        ev.preventDefault();
+        var r = body.getBoundingClientRect();
+        var px = (ev.clientX - r.left + body.scrollLeft) / (W * zoom), py = (ev.clientY - r.top + body.scrollTop) / (H * zoom);
+        zoom = Math.max(0.2, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        apply();
+        body.scrollLeft = px * W * zoom - (ev.clientX - r.left);
+        body.scrollTop = py * H * zoom - (ev.clientY - r.top);
+      }, { passive: false });
+      svg.querySelectorAll(".arch-node").forEach(function(el){
+        var code = el.getAttribute("data-code") || ""; var target = null;
+        list.forEach(function(x){ if (x.code === code) target = x; });
+        if (target){ el.style.cursor = "pointer"; el.onclick = function(ev){ ev.stopPropagation(); close(); pickNode(target.id); }; }
+      });
+      document.addEventListener("keydown", onKey);
+      fitWin();
+      if (zoom < 0.8){ zoom = Math.min(3, zoom * 1.18); apply(); }
+    }
+
     function openArchZoom(n){
       var src = document.querySelector(".archsec .arch-wrap svg");
       if (!src) return;
@@ -1567,6 +1672,16 @@
         svg.style.height = Math.round(H * zoom) + "px";
         mask.querySelector(".arch-zoom-pct").textContent = Math.round(zoom * 100) + "%";
       }
+      body.addEventListener("wheel", function(ev){
+        if (!ev.ctrlKey) return;
+        ev.preventDefault();
+        var r = body.getBoundingClientRect();
+        var px = (ev.clientX - r.left + body.scrollLeft) / (W * zoom), py = (ev.clientY - r.top + body.scrollTop) / (H * zoom);
+        zoom = Math.max(0.2, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        apply();
+        body.scrollLeft = px * W * zoom - (ev.clientX - r.left);
+        body.scrollTop = py * H * zoom - (ev.clientY - r.top);
+      }, { passive: false });
       function fitW(){ zoom = Math.max(0.2, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
       function fitWin(){
         var zw = (body.clientWidth - 32) / W, zh = (body.clientHeight - 32) / H;
@@ -1648,27 +1763,11 @@
           }
         }
       }
+      if (awrap) enableCtrlWheelZoom(awrap);
       var az = d.querySelector(".archsec .arch-zoom");
       if (az) az.onclick = function(ev){ if (ev) ev.stopPropagation(); openArchZoom(n); };
       bindLabelHover(d);
-      var tipEl = document.getElementById("archEdgeTip");
-      if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
-      d.querySelectorAll(".archsec .arch-edge").forEach(function(g){
-        g.style.cursor = "pointer";
-        g.addEventListener("mouseenter", function(){
-          var frm = g.getAttribute("data-from") || "", to = g.getAttribute("data-to") || "";
-          var lines = (g.getAttribute("data-ficd") || "").split("\n").filter(function(x){ return x; });
-          tipEl.innerHTML = '<div class="t">' + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
-          tipEl.style.display = "block";
-        });
-        g.addEventListener("mousemove", function(ev){
-          var x = ev.clientX + 14, y = ev.clientY + 14;
-          if (x + 420 > window.innerWidth) x = ev.clientX - 420;
-          if (y + 140 > window.innerHeight) y = ev.clientY - 140;
-          tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
-        });
-        g.addEventListener("mouseleave", function(){ tipEl.style.display = "none"; });
-      });
+      bindEdgeTips(d);
       d.querySelectorAll(".arch-tab").forEach(function(tb){
         tb.onclick = function(ev){
           if (ev) ev.stopPropagation();
@@ -1778,6 +1877,7 @@
       render(document.getElementById("treeSearch").value, onlyGap);
     };
     document.getElementById("gapList").onclick = showGapList;
+    document.getElementById("sysArchBtn").onclick = openSysArch;
 
     if (typeof strip === "function"){
       strip("v" + VER);
