@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.120";
+  var VER = "0.9.121";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1544,37 +1544,36 @@
     function bindEdgeTips(root){
       var tipEl = document.getElementById("archEdgeTip");
       if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
-      // 鼠标移到浏览器外（任务栏等）时 mouseleave 可能不触发 → 用离开文档 / 失焦 / 越界来兜底隐藏
-      if (!window.__archTipHideBound){
-        window.__archTipHideBound = true;
-        function hideTipGlobal(){ var t = document.getElementById("archEdgeTip"); if (t) t.style.display = "none"; }
-        document.addEventListener("mouseleave", hideTipGlobal);
-        document.documentElement.addEventListener("mouseleave", hideTipGlobal);
-        window.addEventListener("blur", hideTipGlobal);
-        document.addEventListener("mouseout", function(ev){ if (!ev.relatedTarget) hideTipGlobal(); });
-        document.addEventListener("mousemove", function(ev){
-          if (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight) hideTipGlobal();
-        });
-      }
-      root.querySelectorAll(".arch-edge").forEach(function(g){
-        g.style.cursor = "pointer";
-        g.addEventListener("mouseenter", function(){
+      if (!window.__archTipDeleg){
+        window.__archTipDeleg = true;
+        var curG = null;
+        function hideTip(){ curG = null; var t = document.getElementById("archEdgeTip"); if (t) t.style.display = "none"; }
+        function placeTip(ev){ var x = ev.clientX + 14, y = ev.clientY + 14; if (x + 420 > window.innerWidth) x = ev.clientX - 420; if (y + 140 > window.innerHeight) y = ev.clientY - 140; var t = document.getElementById("archEdgeTip"); if (t){ t.style.left = x + "px"; t.style.top = y + "px"; } }
+        function showTip(g, ev){
+          var t = document.getElementById("archEdgeTip"); if (!t) return;
           var frm = g.getAttribute("data-from") || "", to = g.getAttribute("data-to") || "";
           var dir = g.getAttribute("data-dir") || "";
           var tag = dir === "in" ? '<span class="dtag in">接收</span>' : dir === "out" ? '<span class="dtag out">发出</span>' : "";
           var lines = (g.getAttribute("data-ficd") || "").split("\n").filter(function(x){ return x; });
-          tipEl.innerHTML = '<div class="t">' + tag + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
-          tipEl.className = dir === "in" ? "in" : dir === "out" ? "out" : "";
-          tipEl.style.display = "block";
+          t.innerHTML = '<div class="t">' + tag + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
+          t.className = dir === "in" ? "in" : dir === "out" ? "out" : "";
+          t.style.display = "block";
+          placeTip(ev);
+        }
+        // 文档级 mousemove 委托：每次移动都按当前所在元素重判，避免 mouseenter 不再触发导致弹不出
+        document.addEventListener("mousemove", function(ev){
+          var tg = ev.target;
+          var g = tg && tg.closest ? tg.closest(".arch-edge") : null;
+          var out = ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight;
+          if (!g || out){ if (curG || (document.getElementById("archEdgeTip") || {}).style.display === "block") hideTip(); return; }
+          if (g !== curG || document.getElementById("archEdgeTip").style.display !== "block"){ curG = g; showTip(g, ev); } else placeTip(ev);
         });
-        g.addEventListener("mousemove", function(ev){
-          var x = ev.clientX + 14, y = ev.clientY + 14;
-          if (x + 420 > window.innerWidth) x = ev.clientX - 420;
-          if (y + 140 > window.innerHeight) y = ev.clientY - 140;
-          tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
-        });
-        g.addEventListener("mouseleave", function(){ tipEl.style.display = "none"; });
-      });
+        document.addEventListener("mouseleave", hideTip);
+        document.documentElement.addEventListener("mouseleave", hideTip);
+        window.addEventListener("blur", hideTip);
+        document.addEventListener("mouseout", function(ev){ if (!ev.relatedTarget) hideTip(); });
+      }
+      root.querySelectorAll(".arch-edge").forEach(function(g){ g.style.cursor = "pointer"; });
     }
 
     function enableCtrlWheelZoom(el){
