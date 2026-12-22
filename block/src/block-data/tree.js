@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.119";
+  var VER = "0.9.120";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1544,6 +1544,18 @@
     function bindEdgeTips(root){
       var tipEl = document.getElementById("archEdgeTip");
       if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
+      // 鼠标移到浏览器外（任务栏等）时 mouseleave 可能不触发 → 用离开文档 / 失焦 / 越界来兜底隐藏
+      if (!window.__archTipHideBound){
+        window.__archTipHideBound = true;
+        function hideTipGlobal(){ var t = document.getElementById("archEdgeTip"); if (t) t.style.display = "none"; }
+        document.addEventListener("mouseleave", hideTipGlobal);
+        document.documentElement.addEventListener("mouseleave", hideTipGlobal);
+        window.addEventListener("blur", hideTipGlobal);
+        document.addEventListener("mouseout", function(ev){ if (!ev.relatedTarget) hideTipGlobal(); });
+        document.addEventListener("mousemove", function(ev){
+          if (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight) hideTipGlobal();
+        });
+      }
       root.querySelectorAll(".arch-edge").forEach(function(g){
         g.style.cursor = "pointer";
         g.addEventListener("mouseenter", function(){
