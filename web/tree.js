@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.121";
+  var VER = "0.9.122";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -993,7 +993,7 @@
       allCodes.forEach(function(c){ if (loads[c].L > maxSide) maxSide = loads[c].L; if (loads[c].R > maxSide) maxSide = loads[c].R; });
 
       /* ---- 4. 几何参数：块统一高，端口按侧均布；列间走廊分 R/G/L 三区（G 区给相邻列的 Z 形共用竖轨） ---- */
-      var BW = 150, FS = 11.2, CF = 9.4, PS = 4.0, SP = 3.8, LSP = 4.4, PAD = 14, MINH = 62;
+      var BW = 170, FS = 11.4, CF = 9.4, PS = 10, SP = 22, LSP = 22, PAD = 18, MINH = 66;
       var BH = Math.max(MINH, (maxSide - 1) * PS + 22);
       // 列微偏移：相邻列同排的「相邻列 Z 形折线横段」错开 ≥1px，避免同 y 重叠（对本图搜索得到，均在 ±2px 内）
       var COL_OFF = [-2, -1, 0, 0, 0, 1, 2];
@@ -1144,7 +1144,7 @@
         var last = pts[pts.length - 1], prev = pts[pts.length - 2];
         var ux = last.x - prev.x, uy = last.y - prev.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
         var isHi = e.from === cur || e.to === cur;
-        var tipCol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0";
+        var tipCol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#B01E8A" : "#0B8A47") : "#9BA8C0";
         var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
         var fdata = e.items.map(function(it){ return (it.code || "") + "|" + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("\n");
         var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '" data-dir="' + (sysMode ? "" : (e.to === cur ? "in" : (e.from === cur ? "out" : ""))) + '"';
@@ -1153,107 +1153,39 @@
         for (pi = 1; pi < pts.length; pi++) totL += Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
         var halfL = totL / 2, accL = 0, bmx = pts[0].x, bmy = pts[0].y;
         for (pi = 1; pi < pts.length; pi++){ var sl = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y); if (sl > 0 && accL + sl >= halfL){ var bt = (halfL - accL) / sl; bmx = pts[pi - 1].x + (pts[pi].x - pts[pi - 1].x) * bt; bmy = pts[pi - 1].y + (pts[pi].y - pts[pi - 1].y) * bt; break; } accL += sl; }
-        var bcol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#8A98B0";
+        var bcol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#B01E8A" : "#0B8A47") : "#8A98B0";
         var badge = '<g class="edge-badge"><circle cx="' + bmx.toFixed(1) + '" cy="' + bmy.toFixed(1) + '" r="5.6" fill="#FBF9F3" stroke="' + bcol + '" stroke-width="1"/><text x="' + bmx.toFixed(1) + '" y="' + (bmy + 3).toFixed(1) + '" font-size="8.5" font-weight="700" fill="' + bcol + '" text-anchor="middle">i</text></g>';
         if (sysMode){ sysPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#6B7FA3" stroke-width="1.1" stroke-linejoin="round"/>' + tip + badge + '</g>'); return; }
         if (isHi){
-          var col = e.from === cur ? "#42469A" : "#2E7D32";
+          var col = e.from === cur ? "#B01E8A" : "#0B8A47";
           hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + badge + '</g>');
         } else {
           dimPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + badge + '</g>');
         }
       });
 
-      /* ---- 9. 高亮边的承载数据标签：沿路径候选位贪心避让（不压块、不压已放标签、尽量不压高亮线） ---- */
-      function lblw(s){ var w = 0; for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? 9.7 : 5.5; return w; }
-      function edgeLabelLines(e){
-        if (e.items.length > 4) return [e.items.length + " 条 FICD"];
-        return e.items.map(function(it){ return (it.code ? it.code + " " : "") + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); });
+      /* ---- 9. 高亮边 FICD 标签：写在所属线上，方向沿线段的走向（横向左→右，纵向顺流 +90°/−90°） ---- */
+      var labels = [];
+      function edgeLabelText(e){
+        if (e.items.length > 4) return e.items.length + " 条 FICD";
+        return e.items.map(function(it){ return (it.code ? it.code + " " : "") + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("；");
       }
-      function boxOverlap(a, b, pad){
-        var ix = Math.min(a.x + a.w, b.x + b.w + pad) - Math.max(a.x, b.x - pad);
-        var iy = Math.min(a.y + a.h, b.y + b.h + pad) - Math.max(a.y, b.y - pad);
-        return ix > 0 && iy > 0 ? ix * iy : 0;
-      }
-      function segHitsBox(s, box, pad){
-        var minx = box.x - pad, maxx = box.x + box.w + pad, miny = box.y - pad, maxy = box.y + box.h + pad;
-        var t0 = 0, t1 = 1, dx = s.x2 - s.x1, dy = s.y2 - s.y1;
-        var pp = [-dx, dx, -dy, dy], q = [s.x1 - minx, maxx - s.x1, s.y1 - miny, maxy - s.y1];
-        for (var i = 0; i < 4; i++){
-          if (Math.abs(pp[i]) < 1e-9){ if (q[i] < 0) return false; }
-          else {
-            var tq = q[i] / pp[i];
-            if (pp[i] < 0){ if (tq > t1) return false; if (tq > t0) t0 = tq; }
-            else { if (tq < t0) return false; if (tq < t1) t1 = tq; }
-          }
-        }
-        return t1 - t0 > 0.01;
-      }
-      var hiList = [];
       E.forEach(function(e){
         if (e.from !== cur && e.to !== cur) return;
-        var lls = edgeLabelLines(e);
-        var lw = 0;
-        lls.forEach(function(s){ if (lblw(s) > lw) lw = lblw(s); });
-        hiList.push({ e: e, lls: lls, w: lw + 8, h: lls.length * 11.5 + 4, color: e.from === cur ? "#33397F" : "#1F6D31" });
-      });
-      hiList.sort(function(a, b){ return b.w * b.h - a.w * a.h; });
-      var hiSegs = [];
-      E.forEach(function(e){
-        if (e.from !== cur && e.to !== cur) return;
-        var hp = paths[e.i];
-        for (var i = 1; i < hp.length; i++) hiSegs.push({ x1: hp[i - 1].x, y1: hp[i - 1].y, x2: hp[i].x, y2: hp[i].y, e: e.i });
-      });
-      var blockRects = [];
-      allCodes.forEach(function(c){ blockRects.push(rect[c]); });
-      var placedL = [], labels = [];
-      hiList.forEach(function(lb){
-        var pts = paths[lb.e.i];
-        var segs = [];
-        for (var si = 0; si < pts.length - 1; si++){
-          var s0 = pts[si], s1 = pts[si + 1];
-          segs.push({ x1: s0.x, y1: s0.y, x2: s1.x, y2: s1.y, len: Math.hypot(s1.x - s0.x, s1.y - s0.y) });
+        var pts = paths[e.i]; if (!pts || pts.length < 2) return;
+        var bi = 1, bl = -1;
+        for (var i = 1; i < pts.length; i++){
+          var dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+          var L = Math.abs(dx) + Math.abs(dy);
+          if (L > bl){ bl = L; bi = i; }
         }
-        var order = [];
-        if (segs.length) order.push(0);
-        if (segs.length > 1) order.push(segs.length - 2);
-        for (si = 0; si < segs.length; si++) if (order.indexOf(si) < 0) order.push(si);
-        var cands = [];
-        for (var oi = 0; oi < order.length; oi++){
-          var sg = segs[order[oi]]; if (sg.len < 6) continue;
-          var horiz = Math.abs(sg.y1 - sg.y2) < 0.01;
-          var tt = oi === 0 ? [0.16, 0.3, 0.44, 0.58, 0.72, 0.86] : (oi === 1 && segs.length > 2 ? [0.84, 0.7, 0.56, 0.42, 0.28, 0.14] : [0.5, 0.36, 0.64, 0.24, 0.76, 0.14, 0.86]);
-          for (var ti = 0; ti < tt.length; ti++){
-            var px = sg.x1 + (sg.x2 - sg.x1) * tt[ti], py = sg.y1 + (sg.y2 - sg.y1) * tt[ti];
-            if (horiz){
-              cands.push({ cx: px, cy: py - lb.h / 2 - 5 });
-              cands.push({ cx: px, cy: py + lb.h / 2 + 5 });
-            } else {
-              cands.push({ cx: px - lb.w / 2 - 5, cy: py });
-              cands.push({ cx: px + lb.w / 2 + 5, cy: py });
-            }
-          }
-        }
-        var best = null, bestScore = 1e18;
-        for (var ci2 = 0; ci2 < cands.length; ci2++){
-          var cd = cands[ci2];
-          var box = { x: cd.cx - lb.w / 2, y: cd.cy - lb.h / 2, w: lb.w, h: lb.h };
-          var sc = ci2 * 0.002;
-          if (box.x < 2 || box.y < 2 || box.x + box.w > TW - 2 || box.y + box.h > TH - 2) sc += 10000;
-          for (var pl = 0; pl < placedL.length; pl++) sc += boxOverlap(box, placedL[pl], 3) * 3;
-          for (var br = 0; br < blockRects.length; br++) sc += boxOverlap(box, blockRects[br], 2) * 5;
-          for (var hs = 0; hs < hiSegs.length; hs++) if (hiSegs[hs].e !== lb.e.i && segHitsBox(hiSegs[hs], box, 1)) sc += 45;
-          if (sc < bestScore){ bestScore = sc; best = box; }
-          if (sc < 40) break;
-        }
-        placedL.push(best);
-        var lcx = best.x + best.w / 2;
-        var ltitle = '<title>' + esc(lb.e.from + " → " + lb.e.to + "：" + lb.e.items.length + " 条 FICD\n" + lb.lls.join("\n")) + '</title>';
-        var lhtml = '';
-        lb.lls.forEach(function(ln, k3){
-          lhtml += '<text class="lbl" x="' + lcx.toFixed(1) + '" y="' + (best.y + 11.2 + k3 * 11.5).toFixed(1) + '" font-size="9.5" font-weight="600" fill="' + lb.color + '" text-anchor="middle" paint-order="stroke" stroke="#FBF9F3" stroke-width="3" stroke-linejoin="round">' + esc(ln) + '</text>';
-        });
-        labels.push('<g class="arch-label">' + ltitle + lhtml + '</g>');
+        var x0 = pts[bi - 1].x, y0 = pts[bi - 1].y, x1 = pts[bi].x, y1 = pts[bi].y;
+        var mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+        var horiz = Math.abs(y1 - y0) < 0.01;
+        var col = e.from === cur ? "#8C1268" : "#0B6B3A";
+        var txt = edgeLabelText(e);
+        var tr = horiz ? "" : ' transform="rotate(' + (y1 > y0 ? 90 : -90) + ' ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ')"';
+        labels.push('<text class="lbl" x="' + mx.toFixed(1) + '" y="' + my.toFixed(1) + '"' + tr + ' font-size="9.5" font-weight="600" fill="' + col + '" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="#FBF9F3" stroke-width="3.6" stroke-linejoin="round">' + esc(txt) + '</text>');
       });
 
       /* ---- 10. 画块（保持原配色/高亮/低亮；块统一大小，高度随最大单侧端口数） ---- */
@@ -1266,14 +1198,14 @@
             var lines = wrapPx(fn[code].name, BW - 22, FS);
             var lh = 13.2, th = lines.length * lh + 14, ty = p.y + (BH - th) / 2;
             blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
-              + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="8" fill="none" stroke="#42469A" stroke-opacity="0.4" stroke-width="2.2"/>' : '')
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#C9DCF7" : rel[code] ? "#DCEBFF" : "#E9F1FC") + '" stroke="' + (isCur ? "#244C82" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
-              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="#5A6E8C">' + esc(code) + '</text>'
-              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="#1B2B45">' + esc(ln) + '</text>'; }).join("")
+              + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="8" fill="none" stroke="#6C70C9" stroke-opacity="0.55" stroke-width="2.2"/>' : '')
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#42469A" : rel[code] ? "#E4DCF8" : "#E9F1FC") + '" stroke="' + (isCur ? "#1E2366" : rel[code] ? "#6C5CB5" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
+              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="' + (isCur ? "#C9D1F5" : rel[code] ? "#5B4E96" : "#5A6E8C") + '">' + esc(code) + '</text>'
+              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="' + (isCur ? "#FFFFFF" : rel[code] ? "#2A2350" : "#1B2B45") + '">' + esc(ln) + '</text>'; }).join("")
               + '</g>');
           } else {
             blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + ((sysMode || rel[code]) ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (sysMode ? "#E9F6EC" : rel[code] ? "#DCEBFF" : "#E9F6EC") + '" stroke="#6BAF80" stroke-width="1.2"/>'
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (sysMode ? "#E9F6EC" : rel[code] ? "#D6EDDD" : "#E9F6EC") + '" stroke="' + (sysMode ? "#6BAF80" : rel[code] ? "#3C8F5A" : "#6BAF80") + '" stroke-width="' + (sysMode ? 1.2 : rel[code] ? 1.5 : 1.2) + '"/>'
               + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (p.y + BH / 2 + 4).toFixed(1) + '" font-size="11.3" font-weight="600" fill="#1E5E33">' + esc(tcut(code, 8)) + '</text></g>');
           }
         });
@@ -1286,8 +1218,8 @@
       if (sysMode) return '<div class="archsec sys-arch" data-sys="1">' + svg + '</div>';
       return '<div class="d-sec ro archsec">' + archHead(sub)
         + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
-        + '<div class="arch-legend"><span><i class="arch-sw cur"></i>当前功能</span><span><i class="arch-sw rel"></i>相关功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
-        + '<span style="color:#2E7D32">——▶ 流入当前功能</span><span style="color:#42469A">——▶ 当前功能发出</span>'
+        + '<div class="arch-legend"><span><i class="arch-sw" style="background:#42469A;border:1px solid #1E2366"></i>当前功能</span><span><i class="arch-sw" style="background:#E4DCF8;border:1px solid #6C5CB5"></i>相关功能</span><span><i class="arch-sw" style="background:#E9F1FC;border:1px solid #2E5A96"></i>其他功能（低亮）</span><span><i class="arch-sw" style="background:#D6EDDD;border:1px solid #3C8F5A"></i>相关方</span>'
+        + '<span style="color:#0B6B3A">——▶ 流入/接收</span><span style="color:#8C1268">——▶ 发出</span>'
         + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
         + '</div>';
     }
@@ -1433,8 +1365,8 @@
       }
 
       var edges = [], labels = [], blocks = [];
-      var COL_IN = "#2E7D32", COL_OUT = "#42469A";
-      var TXT_IN = "#1F6D31", TXT_OUT = "#33397F";
+      var COL_IN = "#0B8A47", COL_OUT = "#B01E8A";
+      var TXT_IN = "#0B6B3A", TXT_OUT = "#8C1268";
       var FONT = 10, LABEL_MAX = 112;
 
       function emitArrow(a, dir){
@@ -1507,7 +1439,7 @@
       return '<div class="d-sec ro archsec">' + archHead(sub)
         + '<div class="arch-wrap" title="点击放大查看">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw cur"></i>本功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
-        + '<span style="color:#2E7D32">——▶ 接收（上游 → 本功能）</span><span style="color:#42469A">——▶ 发出（本功能 → 下游）</span>'
+        + '<span style="color:#0B6B3A">——▶ 接收（上游 → 本功能）</span><span style="color:#8C1268">——▶ 发出（本功能 → 下游）</span>'
         + '<span>线上文字 = FICD 承载数据（悬停看编号）</span></div>'
         + '</div>';
     }
