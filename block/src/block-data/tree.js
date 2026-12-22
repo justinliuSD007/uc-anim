@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.123";
+  var VER = "0.9.124";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1428,10 +1428,10 @@
 
       var cTop = cY + Math.max(4, (cH - cH0) / 2);
       blocks.push('<g class="arch-center"><title>' + esc(n.code + " " + n.name) + '</title>'
-        + '<rect x="' + (xC - 3) + '" y="' + (cY - 3).toFixed(1) + '" width="' + (CW + 6) + '" height="' + (cH + 6).toFixed(1) + '" rx="9" fill="none" stroke="#42469A" stroke-opacity="0.4" stroke-width="2.2"/>'
-        + '<rect x="' + xC + '" y="' + cY.toFixed(1) + '" width="' + CW + '" height="' + cH.toFixed(1) + '" rx="6" fill="#C9DCF7" stroke="#244C82" stroke-width="2.2"/>'
-        + '<text x="' + (xC + 12) + '" y="' + (cTop + 11) + '" font-size="10.5" fill="#4A5F80">' + esc(n.code) + '</text>'
-        + cLines.map(function(ln, i){ return '<text x="' + (xC + 12) + '" y="' + (cTop + 30 + i * 16) + '" font-size="12.5" font-weight="700" fill="#16233A">' + esc(ln) + '</text>'; }).join("")
+        + '<rect x="' + (xC - 3) + '" y="' + (cY - 3).toFixed(1) + '" width="' + (CW + 6) + '" height="' + (cH + 6).toFixed(1) + '" rx="9" fill="none" stroke="#6C70C9" stroke-opacity="0.55" stroke-width="2.2"/>'
+        + '<rect x="' + xC + '" y="' + cY.toFixed(1) + '" width="' + CW + '" height="' + cH.toFixed(1) + '" rx="6" fill="#42469A" stroke="#1E2366" stroke-width="2.2"/>'
+        + '<text x="' + (xC + 12) + '" y="' + (cTop + 11) + '" font-size="10.5" fill="#C9D1F5">' + esc(n.code) + '</text>'
+        + cLines.map(function(ln, i){ return '<text x="' + (xC + 12) + '" y="' + (cTop + 30 + i * 16) + '" font-size="12.5" font-weight="700" fill="#FFFFFF">' + esc(ln) + '</text>'; }).join("")
         + '</g>');
 
       var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;max-width:' + W + 'px;margin:0 auto">' + edges.join("") + blocks.join("") + labels.join("") + '</svg>';
