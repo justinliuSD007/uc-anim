@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.115";
+  var VER = "0.9.116";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1146,12 +1146,13 @@
         var isHi = e.from === cur || e.to === cur;
         var tipCol = isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0";
         var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
-        var title = '<title>' + esc(e.from + " → " + e.to + "：" + e.items.length + " 条 FICD\n" + e.items.slice(0, 8).map(function(it){ return (it.code || "") + " " + (it.data || it.name || ""); }).join("\n")) + '</title>';
+        var fdata = e.items.map(function(it){ return (it.code || "") + "|" + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("\n");
+        var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '"';
         if (isHi){
           var col = e.from === cur ? "#42469A" : "#2E7D32";
-          hiPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + '</g>');
+          hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + '</g>');
         } else {
-          dimPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + '</g>');
+          dimPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + '</g>');
         }
       });
 
@@ -1198,6 +1199,7 @@
       var blockRects = [];
       allCodes.forEach(function(c){ blockRects.push(rect[c]); });
       var placedL = [], labels = [];
+      hiList.length = 0; // 静态标签停用：改为悬停连线显示 FICD 编号与名称
       hiList.forEach(function(lb){
         var pts = paths[lb.e.i];
         var segs = [];
@@ -1642,6 +1644,24 @@
       var az = d.querySelector(".archsec .arch-zoom");
       if (az) az.onclick = function(ev){ if (ev) ev.stopPropagation(); openArchZoom(n); };
       bindLabelHover(d);
+      var tipEl = document.getElementById("archEdgeTip");
+      if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
+      d.querySelectorAll(".archsec .arch-edge").forEach(function(g){
+        g.style.cursor = "pointer";
+        g.addEventListener("mouseenter", function(){
+          var frm = g.getAttribute("data-from") || "", to = g.getAttribute("data-to") || "";
+          var lines = (g.getAttribute("data-ficd") || "").split("\n").filter(function(x){ return x; });
+          tipEl.innerHTML = '<div class="t">' + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
+          tipEl.style.display = "block";
+        });
+        g.addEventListener("mousemove", function(ev){
+          var x = ev.clientX + 14, y = ev.clientY + 14;
+          if (x + 420 > window.innerWidth) x = ev.clientX - 420;
+          if (y + 140 > window.innerHeight) y = ev.clientY - 140;
+          tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
+        });
+        g.addEventListener("mouseleave", function(){ tipEl.style.display = "none"; });
+      });
       d.querySelectorAll(".arch-tab").forEach(function(tb){
         tb.onclick = function(ev){
           if (ev) ev.stopPropagation();
