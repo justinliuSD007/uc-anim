@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.113";
+  var VER = "0.9.114";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -866,6 +866,7 @@
 
     /* ---------- 功能架构图（BDD 风格）：左侧上游 → 本功能 → 右侧下游；折线箭头 + 线上写承载数据 ---------- */
     /* ---------- 全系统总图：当前功能居中 → 直接相关按「发出/接收」分列左右 → 其余环绕外圈；块大小按连接数；直线直连不重合，跨中心的长线绕行 ---------- */
+    /* ---------- 全系统总图：按一级功能分列（组内按编号连续）· 行按连线对齐 · 正交走廊走线（横平竖直，不斜穿、不穿块、不重合） ---------- */
     function globalArchBlock(n){
       function shortP(t){ return String(t || "").replace(/^[A-Za-z0-9_-]+\s+/, ""); }
       function wrapPx(str, maxPx, fs){
@@ -903,376 +904,379 @@
       var rel = {};
       Object.keys(edges).forEach(function(k){ var e = edges[k]; if (e.from === cur) rel[e.to] = 1; else if (e.to === cur) rel[e.from] = 1; });
 
-      /* ---- 2. 块大小：随连接数放大（当前块与其余块同一规则，仅高亮边框） ---- */
-      var GAP = 12;                     // 圆周上两锚点之间留给相邻块的间隔
-      var SZ = {};
-      allCodes.forEach(function(code){
-        var s = 1 + Math.min(0.55, deg[code] / 60);
-        if (fn[code]){
-          var w = 88 * s, fs = 10.5 * s;
-          var lines = wrapPx(fn[code].name, w - 14, fs);
-          SZ[code] = { w: w, h: 26 * s + Math.max(1, lines.length) * 12 * s, s: s, fs: fs, cf: 9.5 * s, lines: lines, isFn: true };
-        } else {
-          SZ[code] = { w: 88 * s, h: 26 * s, s: s, fs: 11.5 * s, cf: 0, lines: [], isFn: false };
-        }
-      });
-
-      /* ---- 3. 环序：收到（→当前）在左、发出（当前→）在右；其余按编号分上下两段 ---- */
-      var outSet = {}, inSet = {};
-      Object.keys(edges).forEach(function(k){ var e = edges[k]; if (e.from === cur) outSet[e.to] = 1; if (e.to === cur) inSet[e.from] = 1; });
-      var ringCodes = allCodes.filter(function(c){ return !(c === cur && curIsFn); });
-      var right = ringCodes.filter(function(c){ return outSet[c]; }).sort();
-      var left = ringCodes.filter(function(c){ return inSet[c] && !outSet[c]; }).sort();
-      var rest = ringCodes.filter(function(c){ return !outSet[c] && !inSet[c]; }).sort();
-      function wt(c, th){
-        var s = SZ[c];
-        if (th == null) return Math.max(s.w, s.h) + GAP;
-        return Math.abs(s.w * Math.sin(th)) + Math.abs(s.h * Math.cos(th)) + GAP;
-      }
-      function sumW(a){ var t = 0; a.forEach(function(c){ t += wt(c, null); }); return t; }
-      var wR = sumW(right), wL = sumW(left), wRest = sumW(rest);
-      var S = wR + wL + wRest;
-      var split = 0, accW = 0;
-      for (; split < rest.length; split++){ if (accW + wt(rest[split], null) / 2 > wRest / 2) break; accW += wt(rest[split], null); }
-      var restA = rest.slice(0, split), restB = rest.slice(split);
-      var seq = right.concat(restA, left, restB);
-      var ang = {}, accA = 0;
-      seq.forEach(function(c){ var wq = wt(c, null); ang[c] = -Math.PI * wR / S + 2 * Math.PI * (accA + wq / 2) / S; accA += wq; });
-      // 先粗排，再按每块的「切向投影宽」迭代收紧角度（左右对称，间距均匀）
-      for (var ai = 0; ai < 12; ai++){
-        var tt = 0, wr2 = 0;
-        seq.forEach(function(c){ tt += wt(c, ang[c]); });
-        right.forEach(function(c){ wr2 += wt(c, ang[c]); });
-        var a0i = -Math.PI * wr2 / tt, ac2 = 0;
-        seq.forEach(function(c){ var wq = wt(c, ang[c]); ang[c] = a0i + 2 * Math.PI * (ac2 + wq / 2) / tt; ac2 += wq; });
-      }
-
-      /* ---- 4. 凸环布局：每块沿自己的方向居中放在半径 R 的圆外，离圆心最近的点正好落在圆上 → 锚点—锚点的弦只在圆内走，不碰任何环上块 ---- */
-      var centerRect = null;
-      if (curIsFn){ var cs0 = SZ[cur]; centerRect = { x: -cs0.w / 2, y: -cs0.h / 2, w: cs0.w, h: cs0.h }; }
-      function centerDist(th, w, h, Rr){
-        var ux = Math.cos(th), uy = Math.sin(th), lo = 0, hi = Rr + Math.hypot(w, h) + 4;
-        for (var k = 0; k < 36; k++){
-          var mid = (lo + hi) / 2, cx = mid * ux, cy = mid * uy;
-          var dx = Math.max(Math.abs(cx) - w / 2, 0), dy = Math.max(Math.abs(cy) - h / 2, 0);
-          if (Math.hypot(dx, dy) >= Rr) hi = mid; else lo = mid;
-        }
-        return hi;
-      }
-      function placeRing(Rr){
-        var m = {};
-        seq.forEach(function(c){
-          var s = SZ[c], th = ang[c], d = centerDist(th, s.w, s.h, Rr);
-          m[c] = { x: d * Math.cos(th) - s.w / 2, y: d * Math.sin(th) - s.h / 2, w: s.w, h: s.h };
+      /* ---- 2. 列计划：按一级功能（AFxx）语义分列，列内按组连续；连线最密的组排在一起 ----
+         左相关方(0) | 感知导航(1) | 任务与飞控(2) | 显示通信防护(3) | 机体舱室应急(4) | 公共资源与保障(5) | 右相关方(6)
+         顺序由连接强度优化得到（行按组连续 + 连线加权行距最小），数据增删时新块会落到最短列。 */
+      var COLP = [
+        ["运营方","自然环境","备份操控员","操控员","乘员","卫星导航系统","飞行主管","起降场地"],
+        ["AF14","AF03"],
+        ["AF13","AF12","AF05","AF06","AF04"],
+        ["AF19","AF15","AF10"],
+        ["AF02","AF01","AF16"],
+        ["AF11","AF09","AF17","AF18","AF08","AF07"],
+        ["维护升级终端","高域云服务器","维修主管","维修员","机队服务站","机务地勤","应急保障团队","系留与运输"]
+      ];
+      var columns = COLP.map(function(){ return []; });
+      var seen = {};
+      COLP.forEach(function(arr, c){
+        arr.forEach(function(k){
+          if (k.indexOf("AF") === 0){
+            fns.forEach(function(code){ if (!seen[code] && code.indexOf("A6-" + k + "-") === 0){ columns[c].push(fn[code]); seen[code] = 1; } });
+          } else if (fn[k]){
+            if (!seen[k]){ columns[c].push(fn[k]); seen[k] = 1; }
+          } else if (pset[k] && !seen[k]){
+            columns[c].push({ code: k, name: k }); seen[k] = 1;
+          }
         });
-        return m;
-      }
-      function boxOverlap(a, b, gap){
-        return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
-      }
-      var R = S / (2 * Math.PI), ringPos = null;
-      for (var iter = 0; iter < 400; iter++){
-        ringPos = placeRing(R);
-        var bad = false;
-        for (var i = 0; i < seq.length && !bad; i++){
-          var ra = ringPos[seq[i]];
-          for (var j = i + 1; j < seq.length; j++){ if (boxOverlap(ra, ringPos[seq[j]], 4)){ bad = true; break; } }
-        }
-        if (!bad && centerRect){
-          for (var k2 = 0; k2 < seq.length; k2++){ if (boxOverlap(ringPos[seq[k2]], centerRect, 8)){ bad = true; break; } }
-        }
-        if (!bad) break;
-        R *= 1.04;
-      }
-      var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-      seq.forEach(function(c){ var r = ringPos[c]; minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); });
-      if (centerRect){ minX = Math.min(minX, centerRect.x); minY = Math.min(minY, centerRect.y); maxX = Math.max(maxX, centerRect.x + centerRect.w); maxY = Math.max(maxY, centerRect.y + centerRect.h); }
-      var PAD = 16, W = Math.ceil(maxX - minX) + PAD * 2, H = Math.ceil(maxY - minY) + PAD * 2;
-      var ox = PAD - minX, oy = PAD - minY, pos = {};
-      seq.forEach(function(c){
-        var r = ringPos[c], s = SZ[c], x = r.x + ox, y = r.y + oy;
-        pos[c] = { x: x, y: y, w: s.w, h: s.h, cx: x + s.w / 2, cy: y + s.h / 2, isFn: s.isFn, fs: s.fs, cf: s.cf, lines: s.lines, s: s.s };
       });
-      if (curIsFn){
-        var sC = SZ[cur], xc = centerRect.x + ox, yc = centerRect.y + oy;
-        pos[cur] = { x: xc, y: yc, w: sC.w, h: sC.h, cx: xc + sC.w / 2, cy: yc + sC.h / 2, isFn: true, fs: sC.fs, cf: sC.cf, lines: sC.lines, s: sC.s };
-      }
-      if (centerRect){ centerRect = { x: centerRect.x + ox, y: centerRect.y + oy, w: centerRect.w, h: centerRect.h }; }
-      /* 环上每块离圆心最近的点就是它的锚点（在圆上）：锚点—锚点的弦只在圆内走，不会碰到任何环上块 */
-      var anc = {};
-      seq.forEach(function(c){
-        var r = ringPos[c];
-        var ax0 = (0 < r.x) ? r.x : (0 > r.x + r.w) ? r.x + r.w : 0;
-        var ay0 = (0 < r.y) ? r.y : (0 > r.y + r.h) ? r.y + r.h : 0;
-        anc[c] = { x: ax0 + ox, y: ay0 + oy };
+      function shortestCol(){ var bi = 0; for (var i = 1; i < columns.length; i++) if (columns[i].length < columns[bi].length) bi = i; return bi; }
+      fns.forEach(function(code){ if (!seen[code]){ columns[shortestCol()].push(fn[code]); seen[code] = 1; } });
+      parties.forEach(function(p){ if (!seen[p]){ columns[shortestCol()].push({ code: p, name: p }); seen[p] = 1; } });
+      var C = columns.length;
+      var R = 0; columns.forEach(function(a){ if (a.length > R) R = a.length; });
+      var colOf = {}, rowOf = {};
+      columns.forEach(function(arr, c){
+        var m = arr.length;
+        arr.forEach(function(x, i){
+          colOf[x.code] = c;
+          rowOf[x.code] = m <= 1 ? Math.floor(R / 2) : Math.round(i * (R - 1) / (m - 1));
+        });
       });
-      var curRect = centerRect || (curIsFn ? pos[cur] : null);
 
-      /* ---- 5. 连线：环上块连各自圆上锚点（弦只在圆内 → 不穿块）；当前块从边界放射直连；双向对反向折一下防重合；穿过中心块的长弦沿外扩框角点绕行 ---- */
-      function rayExit(px, py, qx, qy, r){
-        var dx = qx - px, dy = qy - py;
-        var tx = dx > 1e-9 ? (r.x + r.w - px) / dx : dx < -1e-9 ? (r.x - px) / dx : 1e9;
-        var ty = dy > 1e-9 ? (r.y + r.h - py) / dy : dy < -1e-9 ? (r.y - py) / dy : 1e9;
-        var t = Math.min(tx, ty);
-        if (!(t > 0) || t > 1e9) t = 0;
-        return { x: px + dx * t, y: py + dy * t };
-      }
-      function segHitsRect(x1, y1, x2, y2, r, pad){
-        var minx = r.x - pad, maxx = r.x + r.w + pad, miny = r.y - pad, maxy = r.y + r.h + pad;
-        var dx = x2 - x1, dy = y2 - y1, t0 = 0, t1 = 1;
-        var p = [-dx, dx, -dy, dy], q = [x1 - minx, maxx - x1, y1 - miny, maxy - y1];
-        for (var i = 0; i < 4; i++){
-          if (Math.abs(p[i]) < 1e-9){ if (q[i] < 0) return false; }
-          else {
-            var tq = q[i] / p[i];
-            if (p[i] < 0){ if (tq > t1) return false; if (tq > t0) t0 = tq; }
-            else { if (tq < t0) return false; if (tq < t1) t1 = tq; }
-          }
-        }
-        return t1 - t0 > 1e-6;
-      }
-      function detourIdx(A, B, cr, pad){
-        var r = { x: cr.x - pad, y: cr.y - pad, w: cr.w + pad * 2, h: cr.h + pad * 2 };
-        var c4 = [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
-        var rs = { x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 };
-        function ok(a, b){ return !segHitsRect(a.x, a.y, b.x, b.y, rs, 0); }
-        function dl(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
-        var best = null, bl = 1e18, i, j, c, l;
-        for (i = 0; i < 4; i++){
-          c = c4[i];
-          if (ok(A, c) && ok(c, B)){ l = dl(A, c) + dl(c, B); if (l < bl){ bl = l; best = [i]; } }
-        }
-        if (!best){
-          for (i = 0; i < 4; i++) for (j = 0; j < 4; j++){
-            if (i === j) continue;
-            var c1 = c4[i], c2 = c4[j];
-            if (ok(A, c1) && ok(c1, c2) && ok(c2, B)){ l = dl(A, c1) + dl(c1, c2) + dl(c2, B); if (l < bl){ bl = l; best = [i, j]; } }
-          }
-        }
-        return best || [];
-      }
-      // 绕行点：同一个中心块角点会被多条线使用，按使用顺序沿对角向外错开 11px，避免共线重合
-      var cornerUse = [0, 0, 0, 0];
-      function cornerPoint(idx, lane){
-        var cr = centerRect, pp = 10, x1 = cr.x - pp, y1 = cr.y - pp, x2 = cr.x + cr.w + pp, y2 = cr.y + cr.h + pp;
-        var c = [{ x: x1, y: y1, sx: -1, sy: -1 }, { x: x2, y: y1, sx: 1, sy: -1 }, { x: x2, y: y2, sx: 1, sy: 1 }, { x: x1, y: y2, sx: -1, sy: 1 }][idx];
-        var o = lane * 11 / Math.SQRT2;
-        return { x: c.x + c.sx * o, y: c.y + c.sy * o };
-      }
+      var E = [];
+      Object.keys(edges).forEach(function(k, idx){
+        var e = edges[k];
+        E.push({ i: idx, from: e.from, to: e.to, items: e.items,
+                 cu: colOf[e.from], cv: colOf[e.to], ru: rowOf[e.from], rv: rowOf[e.to] });
+      });
 
-      var recs = [];
-      Object.keys(edges).forEach(function(k){
-        var e = edges[k], A = pos[e.from], B = pos[e.to]; if (!A || !B) return;
-        var isHi = e.from === cur || e.to === cur;
-        var rev = !!edges[e.to + "|" + e.from];
-        var isV = rev && !(e.from < e.to);
-        var pts, vinfo = null, gates = [];
-        if (isHi){
-          var oth = e.from === cur ? e.to : e.from, OA = anc[oth];
-          var ep = rayExit(pos[cur].cx, pos[cur].cy, OA.x, OA.y, curRect);
-          if (e.from === cur) pts = [ep, OA]; else pts = [OA, ep];
-          if (isV){
-            var vx = OA.x - ep.x, vy = OA.y - ep.y, vl = Math.hypot(vx, vy) || 1;
-            var mv = { x: (ep.x + OA.x) / 2 - vy / vl * 14, y: (ep.y + OA.y) / 2 + vx / vl * 14 };
-            pts = e.from === cur ? [ep, mv, OA] : [OA, mv, ep];
-          }
+      /* ---- 3. 端口侧别：相邻列面向彼此；同列同侧 U 形；远跨列的端口侧别可自由翻转以平衡块高 ---- */
+      var sideU = {}, sideV = {}, loads = {}, farEnds = [], sameColEdges = [];
+      allCodes.forEach(function(c){ loads[c] = { L: 0, R: 0 }; });
+      E.forEach(function(e){
+        if (Math.abs(e.cu - e.cv) === 1){
+          if (e.cu < e.cv){ sideU[e.i] = "R"; sideV[e.i] = "L"; loads[e.from].R++; loads[e.to].L++; }
+          else { sideU[e.i] = "L"; sideV[e.i] = "R"; loads[e.from].L++; loads[e.to].R++; }
+        } else if (e.cu === e.cv){
+          sameColEdges.push(e);
         } else {
-          var pA = anc[e.from], pB = anc[e.to];
-          pts = [pA, pB];
-          if (isV){
-            // 双向对：反向在弦中点朝圆心方向折一下（折点仍在圆内 → 不碰环上块；两端方向都朝圆内 → 不碰自身块）
-            var mxv = (pA.x + pB.x) / 2 - ox, myv = (pA.y + pB.y) / 2 - oy;
-            var mlv = Math.hypot(mxv, myv) || 1, dshift = Math.min(26, mlv * 0.25);
-            var mvv = { x: ox + mxv - mxv / mlv * dshift, y: oy + myv - myv / mlv * dshift };
-            pts = [pA, mvv, pB];
-            vinfo = { A: pA, B: pB };
-          }
-          // 非「当前」边的弦若穿过中心块：沿中心块外扩框的角点绕行
-          if (centerRect){
-            var outPts = [pts[0]];
-            for (var qi = 1; qi < pts.length; qi++){
-              var qa = outPts[outPts.length - 1], qb = pts[qi];
-              if (segHitsRect(qa.x, qa.y, qb.x, qb.y, centerRect, 6)){
-                var idxs = detourIdx(qa, qb, centerRect, 10);
-                for (var zi = 0; zi < idxs.length; zi++){
-                  var ln = cornerUse[idxs[zi]]++;
-                  gates.push({ pi: outPts.length, idx: idxs[zi], lane: ln });
-                  outPts.push(cornerPoint(idxs[zi], ln));
-                }
-              }
-              outPts.push(qb);
-            }
-            pts = outPts;
-          }
+          if (e.cu < e.cv){ sideU[e.i] = "R"; sideV[e.i] = "L"; loads[e.from].R++; loads[e.to].L++; }
+          else { sideU[e.i] = "L"; sideV[e.i] = "R"; loads[e.from].L++; loads[e.to].R++; }
+          farEnds.push({ e: e.i, end: "u" }, { e: e.i, end: "v" });
         }
-        recs.push({ e: e, isHi: isHi, isV: isV, pts: pts, gates: gates, v: vinfo, sg: null });
+      });
+      sameColEdges.sort(function(a, b){ return (Math.abs(a.ru - a.rv) - Math.abs(b.ru - b.rv)) || (a.i - b.i); });
+      sameColEdges.forEach(function(e){
+        var costL = Math.pow(loads[e.from].L + 1, 2) + Math.pow(loads[e.to].L + 1, 2);
+        var costR = Math.pow(loads[e.from].R + 1, 2) + Math.pow(loads[e.to].R + 1, 2);
+        var s = costL <= costR ? "L" : "R";
+        sideU[e.i] = s; sideV[e.i] = s;
+        loads[e.from][s]++; loads[e.to][s]++;
+      });
+      for (var pass = 0; pass < 2000; pass++){
+        var bf = null, bGain = 0;
+        for (var fi = 0; fi < farEnds.length; fi++){
+          var f = farEnds[fi], fe = E[f.e];
+          var fs2 = f.end === "u" ? sideU[f.e] : sideV[f.e];
+          var fcode = f.end === "u" ? fe.from : fe.to;
+          var fopp = fs2 === "L" ? "R" : "L";
+          var fgain = loads[fcode][fs2] - loads[fcode][fopp];
+          if (fgain >= 2 && fgain > bGain){ bGain = fgain; bf = f; }
+        }
+        if (!bf) break;
+        var be = E[bf.e], bs = bf.end === "u" ? sideU[bf.e] : sideV[bf.e], bmo = bs === "L" ? "R" : "L";
+        var bcode = bf.end === "u" ? be.from : be.to;
+        loads[bcode][bs]--; loads[bcode][bmo]++;
+        if (bf.end === "u") sideU[bf.e] = bmo; else sideV[bf.e] = bmo;
+      }
+      var maxSide = 0;
+      allCodes.forEach(function(c){ if (loads[c].L > maxSide) maxSide = loads[c].L; if (loads[c].R > maxSide) maxSide = loads[c].R; });
+
+      /* ---- 4. 几何参数：块统一高，端口按侧均布；列间走廊分 R/G/L 三区（G 区给相邻列的 Z 形共用竖轨） ---- */
+      var BW = 150, FS = 11.2, CF = 9.4, PS = 4.0, SP = 3.8, LSP = 4.4, PAD = 14, MINH = 62;
+      var BH = Math.max(MINH, (maxSide - 1) * PS + 22);
+      // 列微偏移：相邻列同排的「相邻列 Z 形折线横段」错开 ≥1px，避免同 y 重叠（对本图搜索得到，均在 ±2px 内）
+      var COL_OFF = [-2, -1, 0, 0, 0, 1, 2];
+      function colYOff(c){ return COL_OFF[c] != null ? COL_OFF[c] : (c - (C - 1) / 2) * 0.9; }
+      function corrOf(col, side){ return side === "R" ? col + 1 : col; }
+      var corridorR = [], corridorG = [], corridorL = [];
+      for (var ck = 0; ck <= C; ck++){ corridorR.push([]); corridorG.push([]); corridorL.push([]); }
+      E.forEach(function(e){
+        var ku = corrOf(e.cu, sideU[e.i]), kv = corrOf(e.cv, sideV[e.i]);
+        if (ku === kv){
+          if (e.cu === e.cv){ if (sideU[e.i] === "R") corridorR[ku].push(e); else corridorL[ku].push(e); }
+          else corridorG[ku].push(e);
+        } else {
+          if (sideU[e.i] === "R") corridorR[ku].push(e); else corridorL[ku].push(e);
+          if (sideV[e.i] === "R") corridorR[kv].push(e); else corridorL[kv].push(e);
+        }
+      });
+      var corrW = [], corrX = [], colX = [];
+      for (ck = 0; ck <= C; ck++){
+        var cr = corridorR[ck].length, cg = corridorG[ck].length, cl = corridorL[ck].length;
+        var nz = (cr ? 1 : 0) + (cg ? 1 : 0) + (cl ? 1 : 0);
+        corrW[ck] = 24 + (cr + cg + cl) * SP + Math.max(0, nz - 1) * 8;
+      }
+      var xs = PAD;
+      for (var cc0 = 0; cc0 < C; cc0++){ corrX[cc0] = xs; xs += corrW[cc0]; colX[cc0] = xs; xs += BW; }
+      corrX[C] = xs; xs += corrW[C];
+      var TW = Math.ceil(xs + PAD);
+
+      var trackX = [];
+      for (ck = 0; ck <= C; ck++) trackX.push({});
+      for (ck = 0; ck <= C; ck++){
+        var vx0 = corrX[ck] + 12;
+        var zones = [corridorR[ck], corridorG[ck], corridorL[ck]];
+        var nz2 = 0, zi;
+        for (zi = 0; zi < 3; zi++) if (zones[zi].length) nz2++;
+        var doneZ = 0;
+        for (zi = 0; zi < 3; zi++){
+          var zone = zones[zi]; if (!zone.length) continue;
+          for (var zj = 0; zj < zone.length; zj++){
+            var ze = zone[zj];
+            var zx = vx0 + (zj + 0.5) * SP;
+            if (!trackX[ck][ze.i]) trackX[ck][ze.i] = [];
+            trackX[ck][ze.i].push(zx);
+          }
+          vx0 += zone.length * SP;
+          doneZ++;
+          if (doneZ < nz2) vx0 += 8;
+        }
+      }
+
+      /* ---- 5. 横向干线：远跨列边每条占一条独立行间车道（y 唯一，不重合） ---- */
+      var lanes = [];
+      for (ck = 0; ck <= R; ck++) lanes.push([]);
+      var farEdges = E.filter(function(e){ return Math.abs(e.cu - e.cv) >= 2; });
+      farEdges.sort(function(a, b){
+        var d = Math.abs(a.cu - a.cv) - Math.abs(b.cu - b.cv);
+        if (d) return d;
+        var ka = a.from + a.to, kb = b.from + b.to;
+        return ka < kb ? -1 : ka > kb ? 1 : (a.i - b.i);
+      });
+      farEdges.forEach(function(e){
+        var cands = [];
+        if (e.ru < e.rv){ for (var k2 = e.ru + 1; k2 <= e.rv; k2++) cands.push(k2); }
+        else if (e.ru > e.rv){ for (k2 = e.rv + 1; k2 <= e.ru; k2++) cands.push(k2); }
+        else { cands.push(e.ru); cands.push(e.ru + 1); }
+        var bch = cands[0], bsc = 1e18, mid = (cands[0] + cands[cands.length - 1]) / 2;
+        for (var cj = 0; cj < cands.length; cj++){
+          var kc = cands[cj];
+          var sc = lanes[kc].length * 2 + Math.abs(kc - mid) * 0.2;
+          if (sc < bsc){ bsc = sc; bch = kc; }
+        }
+        lanes[bch].push(e); e.channel = bch;
+      });
+      var chH = [], chTop = [], rowY = [], laneY = [];
+      for (ck = 0; ck <= R; ck++){
+        chH.push(12 + lanes[ck].length * LSP);
+        laneY.push({});
+        for (var lj = 0; lj < lanes[ck].length; lj++) laneY[ck][lanes[ck][lj].i] = 6 + (lj + 0.5) * LSP;
+      }
+      var yy = PAD;
+      for (var rr0 = 0; rr0 < R; rr0++){ chTop[rr0] = yy; yy += chH[rr0]; rowY[rr0] = yy; yy += BH; }
+      chTop[R] = yy; yy += chH[R];
+      var TH = Math.ceil(yy + PAD);
+
+      /* ---- 6. 块矩形 + 端口 y（同列加微偏移：跨列端口 y 永不相等，杜绝同 y 重叠） ---- */
+      var rect = {};
+      allCodes.forEach(function(code){
+        var cc1 = colOf[code], rr1 = rowOf[code];
+        rect[code] = { x: colX[cc1], y: rowY[rr1], w: BW, h: BH, c: cc1, r: rr1 };
+      });
+      var ports = {};
+      allCodes.forEach(function(c){ ports[c] = { L: [], R: [] }; });
+      E.forEach(function(e){
+        ports[e.from][sideU[e.i]].push({ e: e.i, other: e.to, otherRow: e.rv, otherCol: e.cv, kind: "out" });
+        ports[e.to][sideV[e.i]].push({ e: e.i, other: e.from, otherRow: e.ru, otherCol: e.cu, kind: "in" });
+      });
+      var portY = {};
+      allCodes.forEach(function(code){
+        ["L", "R"].forEach(function(side){
+          var ps = ports[code][side];
+          ps.sort(function(a, b){ return (a.otherRow - b.otherRow) || (a.otherCol - b.otherCol) || (a.e - b.e); });
+          var m = ps.length, span = (m - 1) * PS;
+          var y0 = rect[code].y + (BH - span) / 2 + colYOff(rect[code].c);
+          ps.forEach(function(p, j){ portY[p.e + "|" + (p.kind === "out" ? "u" : "v")] = y0 + j * PS; });
+        });
       });
 
-      /* ---- 5b. 局部修线：折点/绕行点偶尔会与别的线共线重合 → 换折点、换绕行点，直到没有一般方向的共线重合 ---- */
-      function ov1(s, t){
-        var ax = s[2] - s[0], ay = s[3] - s[1], bx = t[2] - t[0], by = t[3] - t[1];
-        var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-        if (la < 0.5 || lb < 0.5) return 0;
-        if (Math.abs(ax * by - ay * bx) / (la * lb) > 1e-3) return 0;
-        var ux = ax / la, uy = ay / la;
-        var p1 = Math.min(s[0] * ux + s[1] * uy, s[2] * ux + s[3] * uy), p2 = Math.max(s[0] * ux + s[1] * uy, s[2] * ux + s[3] * uy);
-        var q1 = Math.min(t[0] * ux + t[1] * uy, t[2] * ux + t[3] * uy), q2 = Math.max(t[0] * ux + t[1] * uy, t[2] * ux + t[3] * uy);
-        var lo = Math.max(p1, q1), hi = Math.min(p2, q2);
-        if (hi - lo <= 1.5) return 0;
-        var um = (lo + hi) / 2;
-        var sx = s[0] + (um - (s[0] * ux + s[1] * uy)) * ux, sy = s[1] + (um - (s[0] * ux + s[1] * uy)) * uy;
-        var tx = t[0] + (um - (t[0] * ux + t[1] * uy)) * ux, ty = t[1] + (um - (t[0] * ux + t[1] * uy)) * uy;
-        return Math.hypot(tx - sx, ty - sy) <= 0.8 ? hi - lo : 0;
-      }
-      function ovSeg(s, t){ var a = ov1(s, t), b = ov1(t, s); return a > b ? a : b; }
-      function segsOf(pts){ var o = []; for (var i = 1; i < pts.length; i++) o.push([+pts[i - 1].x.toFixed(1), +pts[i - 1].y.toFixed(1), +pts[i].x.toFixed(1), +pts[i].y.toFixed(1)]); return o; }
-      function findOv(){
-        for (var i = 0; i < recs.length; i++) for (var j = i + 1; j < recs.length; j++){
-          var A = recs[i].sg, B = recs[j].sg;
-          for (var p = 0; p < A.length; p++) for (var q = 0; q < B.length; q++) if (ovSeg(A[p], B[q]) > 1.5) return [i, j];
+      /* ---- 7. 生成正交折线：同列/相邻列 Z/U 形（2 拐），远跨列走行间干线（4 拐） ---- */
+      function portPoint(code, side, y){ var r = rect[code]; return { x: side === "R" ? r.x + r.w : r.x, y: y }; }
+      function dedupe(pts){
+        var out = [];
+        for (var i = 0; i < pts.length; i++){
+          var q = out[out.length - 1];
+          if (!q || Math.abs(q.x - pts[i].x) > 0.01 || Math.abs(q.y - pts[i].y) > 0.01) out.push(pts[i]);
         }
-        return null;
-      }
-      function ovOthers(ri, sg){
-        for (var i = 0; i < recs.length; i++){
-          if (i === ri) continue;
-          var B = recs[i].sg;
-          for (var p = 0; p < sg.length; p++) for (var q = 0; q < B.length; q++) if (ovSeg(sg[p], B[q]) > 1.5) return true;
-        }
-        return false;
-      }
-      function pathOK(pts){
-        for (var i = 1; i < pts.length; i++){
-          var a = pts[i - 1], b = pts[i];
-          if (centerRect && segHitsRect(a.x, a.y, b.x, b.y, centerRect, 4)) return false;
-          if (i < pts.length - 1 && Math.hypot(b.x - ox, b.y - oy) > R - 2) return false;
-        }
-        return true;
-      }
-      function gateCands(rec){
-        var out = [], adds = [1, 2, 3, 5, 8, 12];
-        for (var gi = 0; gi < rec.gates.length; gi++){
-          var gt = rec.gates[gi];
-          for (var ai = 0; ai < adds.length; ai++){
-            var np = rec.pts.slice();
-            np[gt.pi] = cornerPoint(gt.idx, gt.lane + adds[ai]);
-            out.push(np);
-          }
+        for (var k2 = 1; k2 < out.length - 1; ){
+          var a = out[k2 - 1], b = out[k2], c = out[k2 + 1];
+          var hor = Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - c.y) < 0.01;
+          var ver = Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - c.x) < 0.01;
+          if (hor || ver) out.splice(k2, 1); else k2++;
         }
         return out;
       }
-      function vCands(rec){
-        var pA = rec.v.A, pB = rec.v.B, out = [];
-        var mx = (pA.x + pB.x) / 2, my = (pA.y + pB.y) / 2;
-        var dx = pB.x - pA.x, dy = pB.y - pA.y, dl = Math.hypot(dx, dy) || 1;
-        var px = -dy / dl, py = dx / dl;
-        var cx = ox - mx, cy = oy - my, cl = Math.hypot(cx, cy) || 1;
-        var nx = cx / cl, ny = cy / cl;
-        var sh = [[26, 0], [44, 0], [64, 0], [90, 0], [18, 0], [26, 26], [26, -26], [44, 26], [44, -26], [64, 26], [64, -26], [26, 48], [26, -48], [44, 48], [44, -48], [70, 36], [70, -36], [90, 30], [90, -30], [18, 26], [18, -26], [36, 0], [52, 30], [52, -30]];
-        for (var si = 0; si < sh.length; si++){
-          var m = { x: mx + nx * sh[si][0] + px * sh[si][1], y: my + ny * sh[si][0] + py * sh[si][1] };
-          if (Math.hypot(m.x - ox, m.y - oy) >= R - 2) continue;
-          out.push([pA, m, pB]);
+      var paths = [];
+      E.forEach(function(e){
+        var sU = sideU[e.i], sV = sideV[e.i];
+        var yU = portY[e.i + "|u"], yV = portY[e.i + "|v"];
+        var pU = portPoint(e.from, sU, yU), pV = portPoint(e.to, sV, yV);
+        var ku = corrOf(e.cu, sU), kv = corrOf(e.cv, sV);
+        var pts;
+        if (Math.abs(e.cu - e.cv) <= 1){
+          var tx = trackX[ku][e.i][0];
+          pts = [pU, { x: tx, y: yU }, { x: tx, y: yV }, pV];
+        } else {
+          var x1 = trackX[ku][e.i][0], x2 = trackX[kv][e.i][0];
+          var ly = chTop[e.channel] + laneY[e.channel][e.i];
+          pts = [pU, { x: x1, y: yU }, { x: x1, y: ly }, { x: x2, y: ly }, { x: x2, y: yV }, pV];
         }
-        return out;
-      }
-      recs.forEach(function(r){ r.sg = segsOf(r.pts); });
-      for (var rnd = 0; rnd < 260; rnd++){
-        var hit = findOv();
-        if (!hit) break;
-        var fixed = false;
-        for (var sd = 0; sd < 2 && !fixed; sd++){
-          var ridx = sd ? hit[1] : hit[0], rrec = recs[ridx];
-          if (rrec.isHi) continue;
-          var rcands = gateCands(rrec).concat(rrec.v ? vCands(rrec) : []);
-          for (var ci = 0; ci < rcands.length; ci++){
-            if (!pathOK(rcands[ci])) continue;
-            var rsg = segsOf(rcands[ci]);
-            if (ovOthers(ridx, rsg)) continue;
-            rrec.pts = rcands[ci]; rrec.sg = rsg; fixed = true; break;
-          }
-        }
-        if (!fixed) break;
-      }
+        paths.push(dedupe(pts));
+      });
 
-      var dimPaths = [], hiPaths = [], hiInfo = [];
-      recs.forEach(function(rec){
-        var e = rec.e, pts = rec.pts, isHi = rec.isHi;
+      /* ---- 8. 画线（高亮：流入绿 / 发出紫；其余淡线），箭头在入块边界 ---- */
+      var dimPaths = [], hiPaths = [];
+      E.forEach(function(e){
+        var pts = paths[e.i];
         var d = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
         for (var pi = 1; pi < pts.length; pi++) d += " L " + pts[pi].x.toFixed(1) + " " + pts[pi].y.toFixed(1);
         var last = pts[pts.length - 1], prev = pts[pts.length - 2];
         var ux = last.x - prev.x, uy = last.y - prev.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+        var isHi = e.from === cur || e.to === cur;
         var tipCol = isHi ? (e.from === cur ? "#42469A" : "#2E7D32") : "#9BA8C0";
         var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
         var title = '<title>' + esc(e.from + " → " + e.to + "：" + e.items.length + " 条 FICD\n" + e.items.slice(0, 8).map(function(it){ return (it.code || "") + " " + (it.data || it.name || ""); }).join("\n")) + '</title>';
         if (isHi){
           var col = e.from === cur ? "#42469A" : "#2E7D32";
           hiPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + '</g>');
-          var other = e.from === cur ? e.to : e.from, o = pos[other], cpos = pos[cur];
-          var lls = e.items.length > 4 ? [e.items.length + " 条 FICD"] : e.items.map(function(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, ""); });
-          hiInfo.push({ ang: Math.atan2(o.cy - cpos.cy, o.cx - cpos.cx), lls: lls, col: e.from === cur ? "#33397F" : "#1F6D31", other: other });
         } else {
           dimPaths.push('<g>' + title + '<path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + '</g>');
         }
       });
 
-      /* 高亮线的承载数据：沿各自的放射线，用多条候选半径带贪心避让（标签都在圆内 → 不会压到方块） */
-      var bandT = [0.62, 0.50, 0.74, 0.86, 0.42, 0.68, 0.56, 0.80];
-      var labels = [], placedL = [];
-      function lblw(s){ var w = 0; for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? 9.6 : 5.4; return w; }
-      hiInfo.forEach(function(h){ h.ang = Math.atan2(anc[h.other].y - pos[cur].cy, anc[h.other].x - pos[cur].cx); });
-      hiInfo.sort(function(a, b){ return a.ang - b.ang; });
-      hiInfo.forEach(function(h, i){
-        var cpos = pos[cur], OA = anc[h.other], nl = h.lls.length;
-        var wmax = 0; h.lls.forEach(function(ln){ wmax = Math.max(wmax, lblw(ln)); });
-        var bw = wmax + 10, bh = nl * 11.5 + 4, pick = 0, pickScore = 1e18;
-        for (var bi = 0; bi < bandT.length; bi++){
-          var tt = bandT[bi], lx0 = cpos.cx + (OA.x - cpos.cx) * tt, ly0 = cpos.cy + (OA.y - cpos.cy) * tt;
-          var bx = lx0 - bw / 2, by = ly0 - bh / 2, sc = 0;
-          for (var pi = 0; pi < placedL.length; pi++){
-            var q = placedL[pi];
-            var ix = Math.min(bx + bw, q.x + q.w) - Math.max(bx, q.x);
-            var iy = Math.min(by + bh, q.y + q.h) - Math.max(by, q.y);
-            if (ix > -6 && iy > -3) sc += (Math.max(0, ix + 6) + 1) * (Math.max(0, iy + 3) + 1);
+      /* ---- 9. 高亮边的承载数据标签：沿路径候选位贪心避让（不压块、不压已放标签、尽量不压高亮线） ---- */
+      function lblw(s){ var w = 0; for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? 9.7 : 5.5; return w; }
+      function edgeLabelLines(e){
+        if (e.items.length > 4) return [e.items.length + " 条 FICD"];
+        return e.items.map(function(it){ return it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, ""); });
+      }
+      function boxOverlap(a, b, pad){
+        var ix = Math.min(a.x + a.w, b.x + b.w + pad) - Math.max(a.x, b.x - pad);
+        var iy = Math.min(a.y + a.h, b.y + b.h + pad) - Math.max(a.y, b.y - pad);
+        return ix > 0 && iy > 0 ? ix * iy : 0;
+      }
+      function segHitsBox(s, box, pad){
+        var minx = box.x - pad, maxx = box.x + box.w + pad, miny = box.y - pad, maxy = box.y + box.h + pad;
+        var t0 = 0, t1 = 1, dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+        var pp = [-dx, dx, -dy, dy], q = [s.x1 - minx, maxx - s.x1, s.y1 - miny, maxy - s.y1];
+        for (var i = 0; i < 4; i++){
+          if (Math.abs(pp[i]) < 1e-9){ if (q[i] < 0) return false; }
+          else {
+            var tq = q[i] / pp[i];
+            if (pp[i] < 0){ if (tq > t1) return false; if (tq > t0) t0 = tq; }
+            else { if (tq < t0) return false; if (tq < t1) t1 = tq; }
           }
-          if (sc === 0){ pick = bi; pickScore = 0; break; }
-          if (sc < pickScore){ pickScore = sc; pick = bi; }
         }
-        var t = bandT[pick], lx = cpos.cx + (OA.x - cpos.cx) * t, ly = cpos.cy + (OA.y - cpos.cy) * t;
-        placedL.push({ x: lx - bw / 2, y: ly - bh / 2, w: bw, h: bh });
-        labels.push('<g class="arch-label">' + h.lls.map(function(ln, k2){
-          return '<text class="lbl" x="' + lx.toFixed(1) + '" y="' + (ly + 3.5 + (k2 - (nl - 1) / 2) * 11.5).toFixed(1) + '" font-size="9.5" font-weight="600" fill="' + h.col + '" text-anchor="middle" paint-order="stroke" stroke="#FBF9F3" stroke-width="3" stroke-linejoin="round">' + esc(ln) + '</text>';
-        }).join("") + '</g>');
+        return t1 - t0 > 0.01;
+      }
+      var hiList = [];
+      E.forEach(function(e){
+        if (e.from !== cur && e.to !== cur) return;
+        var lls = edgeLabelLines(e);
+        var lw = 0;
+        lls.forEach(function(s){ if (lblw(s) > lw) lw = lblw(s); });
+        hiList.push({ e: e, lls: lls, w: lw + 8, h: lls.length * 11.5 + 4, color: e.from === cur ? "#33397F" : "#1F6D31" });
+      });
+      hiList.sort(function(a, b){ return b.w * b.h - a.w * a.h; });
+      var hiSegs = [];
+      E.forEach(function(e){
+        if (e.from !== cur && e.to !== cur) return;
+        var hp = paths[e.i];
+        for (var i = 1; i < hp.length; i++) hiSegs.push({ x1: hp[i - 1].x, y1: hp[i - 1].y, x2: hp[i].x, y2: hp[i].y, e: e.i });
+      });
+      var blockRects = [];
+      allCodes.forEach(function(c){ blockRects.push(rect[c]); });
+      var placedL = [], labels = [];
+      hiList.forEach(function(lb){
+        var pts = paths[lb.e.i];
+        var segs = [];
+        for (var si = 0; si < pts.length - 1; si++){
+          var s0 = pts[si], s1 = pts[si + 1];
+          segs.push({ x1: s0.x, y1: s0.y, x2: s1.x, y2: s1.y, len: Math.hypot(s1.x - s0.x, s1.y - s0.y) });
+        }
+        var order = [];
+        for (si = 0; si < segs.length; si++) order.push(si);
+        order.sort(function(a, b){ return segs[b].len - segs[a].len; });
+        var cands = [], tt = [0.5, 0.36, 0.64, 0.24, 0.76, 0.14, 0.86];
+        for (var oi = 0; oi < order.length; oi++){
+          var sg = segs[order[oi]]; if (sg.len < 6) continue;
+          var horiz = Math.abs(sg.y1 - sg.y2) < 0.01;
+          for (var ti = 0; ti < tt.length; ti++){
+            var px = sg.x1 + (sg.x2 - sg.x1) * tt[ti], py = sg.y1 + (sg.y2 - sg.y1) * tt[ti];
+            if (horiz){
+              cands.push({ cx: px, cy: py - lb.h / 2 - 5 });
+              cands.push({ cx: px, cy: py + lb.h / 2 + 5 });
+            } else {
+              cands.push({ cx: px - lb.w / 2 - 5, cy: py });
+              cands.push({ cx: px + lb.w / 2 + 5, cy: py });
+            }
+          }
+        }
+        var best = null, bestScore = 1e18;
+        for (var ci2 = 0; ci2 < cands.length; ci2++){
+          var cd = cands[ci2];
+          var box = { x: cd.cx - lb.w / 2, y: cd.cy - lb.h / 2, w: lb.w, h: lb.h };
+          var sc = ci2 * 0.002;
+          if (box.x < 2 || box.y < 2 || box.x + box.w > TW - 2 || box.y + box.h > TH - 2) sc += 10000;
+          for (var pl = 0; pl < placedL.length; pl++) sc += boxOverlap(box, placedL[pl], 3) * 3;
+          for (var br = 0; br < blockRects.length; br++) sc += boxOverlap(box, blockRects[br], 2) * 5;
+          for (var hs = 0; hs < hiSegs.length; hs++) if (hiSegs[hs].e !== lb.e.i && segHitsBox(hiSegs[hs], box, 1)) sc += 45;
+          if (sc < bestScore){ bestScore = sc; best = box; }
+          if (sc < 0.01) break;
+        }
+        placedL.push(best);
+        var lcx = best.x + best.w / 2;
+        var ltitle = '<title>' + esc(lb.e.from + " → " + lb.e.to + "：" + lb.e.items.length + " 条 FICD\n" + lb.lls.join("\n")) + '</title>';
+        var lhtml = '';
+        lb.lls.forEach(function(ln, k3){
+          lhtml += '<text class="lbl" x="' + lcx.toFixed(1) + '" y="' + (best.y + 11.2 + k3 * 11.5).toFixed(1) + '" font-size="9.5" font-weight="600" fill="' + lb.color + '" text-anchor="middle" paint-order="stroke" stroke="#FBF9F3" stroke-width="3" stroke-linejoin="round">' + esc(ln) + '</text>';
+        });
+        labels.push('<g class="arch-label">' + ltitle + lhtml + '</g>');
       });
 
-      /* ---- 6. 画块 ---- */
+      /* ---- 10. 画块（保持原配色/高亮/低亮；块统一大小，高度随最大单侧端口数） ---- */
       var blocks = [];
-      allCodes.forEach(function(code){
-        var p = pos[code]; if (!p) return;
-        if (p.isFn){
-          var isCur = code === cur, unrel = !isCur && !rel[code];
-          var lines = p.lines || [], lh = 12 * p.s, th = lines.length * lh + 13 * p.s, ty = p.y + (p.h - th) / 2;
-          blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
-            + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="' + (8 * p.s).toFixed(1) + '" fill="none" stroke="#42469A" stroke-opacity="0.4" stroke-width="2.2"/>' : '')
-            + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="' + (5 * p.s).toFixed(1) + '" fill="' + (isCur ? "#C9DCF7" : rel[code] ? "#DCEBFF" : "#E9F1FC") + '" stroke="' + (isCur ? "#244C82" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
-            + '<text x="' + (p.x + 8 * p.s).toFixed(1) + '" y="' + (ty + 10 * p.s).toFixed(1) + '" font-size="' + p.cf.toFixed(1) + '" fill="#5A6E8C">' + esc(code) + '</text>'
-            + lines.map(function(ln, ii){ return '<text x="' + (p.x + 8 * p.s).toFixed(1) + '" y="' + (ty + 22 * p.s + ii * lh).toFixed(1) + '" font-size="' + p.fs.toFixed(1) + '" font-weight="600" fill="#1B2B45">' + esc(ln) + '</text>'; }).join("")
-            + '</g>');
-        } else {
-          blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (rel[code] ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
-            + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="' + (5 * p.s).toFixed(1) + '" fill="' + (rel[code] ? "#DCEBFF" : "#E9F6EC") + '" stroke="#6BAF80" stroke-width="1.2"/>'
-            + '<text x="' + (p.x + 9 * p.s).toFixed(1) + '" y="' + (p.cy + 4 * p.s).toFixed(1) + '" font-size="' + (11.5 * p.s).toFixed(1) + '" font-weight="600" fill="#1E5E33">' + esc(tcut(code, 8)) + '</text></g>');
-        }
+      columns.forEach(function(arr){
+        arr.forEach(function(nd){
+          var code = nd.code, p = rect[code];
+          if (fn[code]){
+            var isCur = code === cur, unrel = !isCur && !rel[code];
+            var lines = wrapPx(fn[code].name, BW - 22, FS);
+            var lh = 13.2, th = lines.length * lh + 14, ty = p.y + (BH - th) / 2;
+            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
+              + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="8" fill="none" stroke="#42469A" stroke-opacity="0.4" stroke-width="2.2"/>' : '')
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#C9DCF7" : rel[code] ? "#DCEBFF" : "#E9F1FC") + '" stroke="' + (isCur ? "#244C82" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
+              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="#5A6E8C">' + esc(code) + '</text>'
+              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="#1B2B45">' + esc(ln) + '</text>'; }).join("")
+              + '</g>');
+          } else {
+            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (rel[code] ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
+              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (rel[code] ? "#DCEBFF" : "#E9F6EC") + '" stroke="#6BAF80" stroke-width="1.2"/>'
+              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (p.y + BH / 2 + 4).toFixed(1) + '" font-size="11.3" font-weight="600" fill="#1E5E33">' + esc(tcut(code, 8)) + '</text></g>');
+          }
+        });
       });
 
-      var sub = "全系统 · " + fns.length + " 个二级功能 · " + parties.length + " 个相关方 · " + Object.keys(edges).length + " 对关系（" + totalF + " 条 FICD）｜当前功能居中 · 块大小按连接数";
-      var fx = curIsFn ? pos[cur].cx : W / 2, fy = curIsFn ? pos[cur].cy : H / 2;
-      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" data-fit="window" style="display:block;width:' + W + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + blocks.join("") + hiPaths.join("") + labels.join("") + '</svg>';
+      var sub = "全系统 · " + fns.length + " 个二级功能 · " + parties.length + " 个相关方 · " + Object.keys(edges).length + " 对关系（" + totalF + " 条 FICD）｜按一级功能分列 · 正交走线 · 当前功能高亮";
+      var curP = rect[cur];
+      var fpx = curP ? curP.x + curP.w / 2 : TW / 2, fpy = curP ? curP.y + curP.h / 2 : TH / 2;
+      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + blocks.join("") + hiPaths.join("") + labels.join("") + '</svg>';
       return '<div class="d-sec ro archsec">' + archHead(sub)
-        + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fx.toFixed(1) + '" data-fy="' + fy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
+        + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw cur"></i>当前功能</span><span><i class="arch-sw rel"></i>相关功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
         + '<span style="color:#2E7D32">——▶ 流入当前功能</span><span style="color:#42469A">——▶ 当前功能发出</span>'
-        + '<span>块越大 = 关系越多 · 当前功能居中，相关功能按收/发分列左右，其余环绕外圈 · 直线直连不重合并避开方块，跨中心时绕行 · 高亮线标承载数据 · 已自动滚到当前功能，点空白处放大可看全图</span></div>'
+        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 高亮线标承载数据，悬停放大 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
         + '</div>';
     }
 
