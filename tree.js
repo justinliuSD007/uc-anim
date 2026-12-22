@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.114";
+  var VER = "0.9.115";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1206,12 +1206,14 @@
           segs.push({ x1: s0.x, y1: s0.y, x2: s1.x, y2: s1.y, len: Math.hypot(s1.x - s0.x, s1.y - s0.y) });
         }
         var order = [];
-        for (si = 0; si < segs.length; si++) order.push(si);
-        order.sort(function(a, b){ return segs[b].len - segs[a].len; });
-        var cands = [], tt = [0.5, 0.36, 0.64, 0.24, 0.76, 0.14, 0.86];
+        if (segs.length) order.push(0);
+        if (segs.length > 1) order.push(segs.length - 2);
+        for (si = 0; si < segs.length; si++) if (order.indexOf(si) < 0) order.push(si);
+        var cands = [];
         for (var oi = 0; oi < order.length; oi++){
           var sg = segs[order[oi]]; if (sg.len < 6) continue;
           var horiz = Math.abs(sg.y1 - sg.y2) < 0.01;
+          var tt = oi === 0 ? [0.16, 0.3, 0.44, 0.58, 0.72, 0.86] : (oi === 1 && segs.length > 2 ? [0.84, 0.7, 0.56, 0.42, 0.28, 0.14] : [0.5, 0.36, 0.64, 0.24, 0.76, 0.14, 0.86]);
           for (var ti = 0; ti < tt.length; ti++){
             var px = sg.x1 + (sg.x2 - sg.x1) * tt[ti], py = sg.y1 + (sg.y2 - sg.y1) * tt[ti];
             if (horiz){
@@ -1233,7 +1235,7 @@
           for (var br = 0; br < blockRects.length; br++) sc += boxOverlap(box, blockRects[br], 2) * 5;
           for (var hs = 0; hs < hiSegs.length; hs++) if (hiSegs[hs].e !== lb.e.i && segHitsBox(hiSegs[hs], box, 1)) sc += 45;
           if (sc < bestScore){ bestScore = sc; best = box; }
-          if (sc < 0.01) break;
+          if (sc < 40) break;
         }
         placedL.push(best);
         var lcx = best.x + best.w / 2;
