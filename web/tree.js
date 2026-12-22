@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.127";
+  var VER = "0.9.128";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -1238,7 +1238,14 @@
                 else { hcol = "#B6C0D2"; hw = 0.9; hop = ' opacity="0.26"'; }
                 var rr = 5.6, pts = [];
                 for (var kk = 0; kk <= 6; kk++){ var aa = Math.PI * (1 - kk / 6); pts.push((cx0 + rr * Math.cos(aa)).toFixed(1) + "," + (cy0 - rr * Math.sin(aa)).toFixed(1)); }
-                crossMarks.push('<g class="cross-hop"><circle cx="' + cx0.toFixed(1) + '" cy="' + cy0.toFixed(1) + '" r="' + (rr + 0.4) + '" fill="#FBF9F3"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + hcol + '" stroke-width="' + hw + '"' + hop + ' stroke-linecap="round" stroke-linejoin="round"/></g>');
+                // 被跨越的竖线不断：白底圆盖掉横线后，按原样式把这一小段竖线补回（再画横线拱桥）
+                var vE = Ah ? E[cb] : E[ca];
+                var vHi = !sysMode && (vE.from === cur || vE.to === cur);
+                var vcol, vw, vop;
+                if (sysMode){ vcol = "#6B7FA3"; vw = 1.1; vop = ""; }
+                else if (vHi){ vcol = vE.from === cur ? "#B01E8A" : "#0B8A47"; vw = 1.3; vop = ""; }
+                else { vcol = "#B6C0D2"; vw = 0.9; vop = ' opacity="0.26"'; }
+                crossMarks.push('<g class="cross-hop"><circle cx="' + cx0.toFixed(1) + '" cy="' + cy0.toFixed(1) + '" r="' + (rr + 0.4) + '" fill="#FBF9F3"/><line x1="' + cx0.toFixed(1) + '" y1="' + (cy0 - rr - 1.2).toFixed(1) + '" x2="' + cx0.toFixed(1) + '" y2="' + (cy0 + rr + 1.2).toFixed(1) + '" stroke="' + vcol + '" stroke-width="' + vw + '"' + vop + ' stroke-linecap="butt"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + hcol + '" stroke-width="' + hw + '"' + hop + ' stroke-linecap="round" stroke-linejoin="round"/></g>');
               }
             }
           }
