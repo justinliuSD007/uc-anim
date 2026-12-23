@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.129";
+  var VER = "0.9.130";
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -394,7 +394,7 @@
     var stage = document.getElementById("stage");
     document.getElementById("graph").style.display = "none";
     document.getElementById("hint").style.display = "none";
-    side.style.width = "50%"; side.style.flex = "0 0 50%";
+    side.style.width = "min(50%, clamp(460px, 30%, 680px))"; side.style.flex = "0 0 auto";
     side.innerHTML = "";
     stage.innerHTML = '<div class="detail" id="detail"><div class="detail-empty">点击左侧功能查看明细</div></div>';
 
@@ -407,7 +407,7 @@
     head.className = "tree-head";
     head.innerHTML =
       '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
-      + '<div class="tree-tools">'
+      + '<div class="tree-tools" style="flex-wrap:wrap">'
       + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
       + '<button id="onlyGap">只看缺口 ' + gapCount + '</button>'
       + '<button id="gapList">缺口清单</button><button id="sysArchBtn">功能架构总图</button></div>'
