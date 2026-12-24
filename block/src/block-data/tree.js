@@ -1,6 +1,6 @@
 /* ---------- 功能树视图 v2：A09 / A10，数据全部取自表字段 ---------- */
 (function(){
-  var VER = "0.9.130";
+  // 读取入口页面的 VER，避免功能树加载后覆盖页面版本号。
   var F = {}, nodes = {}, list = [], roots = [], orphans = [];
   var archView = "single";
   var tableTitle = "", tableId = "";
@@ -24,6 +24,7 @@
     var out = [];
     cell(rec, f).forEach(function(x){
       if (x && Array.isArray(x.record_ids)) out.push.apply(out, x.record_ids);
+      else if (x && Array.isArray(x.recordIds)) out.push.apply(out, x.recordIds);
       else if (x && x.recordId) out.push(x.recordId);
     });
     return out;
@@ -392,26 +393,24 @@
 
     var side = document.getElementById("side");
     var stage = document.getElementById("stage");
-    document.getElementById("graph").style.display = "none";
-    document.getElementById("hint").style.display = "none";
     side.style.width = "min(50%, clamp(460px, 30%, 680px))"; side.style.flex = "0 0 auto";
     side.innerHTML = "";
     stage.innerHTML = '<div class="detail" id="detail"><div class="detail-empty">点击左侧功能查看明细</div></div>';
-
-    var gapCount = list.filter(function(n){ return n.gaps.length; }).length;
-    var noBeh = list.filter(function(n){ return n.level === "二级功能" && n.behIds.length === 0; }).length;
-    var noChild = list.filter(function(n){ return n.level === "一级功能" && n.children.length === 0; }).length;
-    var present = fieldReport().filter(function(x){ return x.f; }).length;
 
     var head = document.createElement("div");
     head.className = "tree-head";
     head.innerHTML =
       '<input id="treeSearch" class="tree-search" placeholder="搜索功能编号或名称…" />'
-      + '<div class="tree-tools" style="flex-wrap:wrap">'
-      + '<button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button>'
-      + '<button id="onlyGap">只看缺口 ' + gapCount + '</button>'
-      + '<button id="gapList">缺口清单</button><button id="sysArchBtn">功能架构总图</button></div>'
-      + '<div class="tlegend"><span class="lg"><i class="lg1"></i>一级功能</span><span class="lg"><i class="lg2"></i>二级功能</span></div>';
+      + '<div class="tree-tools"><div class="tree-actions">'
+      + '<button type="button" id="expandAll">全部展开</button><button type="button" id="collapseAll">全部折叠</button>'
+      + '<button type="button" id="gapList">缺口清单</button></div>'
+      + '<button type="button" id="sysArchBtn" class="tree-overview">'
+      + '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">'
+      + '<rect x="7" y="2" width="6" height="4.5" rx="1"/><path d="M10 6.5V10M4.5 13.5V10h11v3.5"/>'
+      + '<rect x="1.5" y="13.5" width="6" height="4.5" rx="1"/><rect x="12.5" y="13.5" width="6" height="4.5" rx="1"/></svg>'
+      + '功能架构总图</button></div>'
+      + '<div class="tlegend"><span class="lg"><i class="lg1"></i>一级功能</span><span class="lg"><i class="lg2"></i>二级功能</span>'
+      + '<span class="lg drag-hint"><span class="grip-dots" aria-hidden="true"></span>拖动调整归属</span></div>';
     side.appendChild(head);
 
     var body = document.createElement("div");
@@ -424,33 +423,115 @@
       return '<span class="ucs">' + shown + (ucs.length > 3 ? '<span class="more">+' + (ucs.length - 3) + '</span>' : "") + '</span>';
     }
 
+    // 记录详情弹窗只能编辑字段。评论要在普通表格的原生记录卡片中查看和填写。
+    var sourceTable = api.table, gridPromise = null, recordLinks = new WeakMap();
+    var commentIcon = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'
+      + '<path d="M5 3.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-4.5 2.7v-2.75A3 3 0 0 1 2 12.5v-6a3 3 0 0 1 3-3Z"/><path d="M6 8h8M6 11h5"/></svg>';
+    function commentLink(n,compact){
+      return '<a class="fn-comment' + (compact ? ' fn-row-comment' : '') + '" role="link" tabindex="0" draggable="false"'
+        + ' target="_blank" rel="noopener noreferrer" aria-label="' + esc(n.code + ' ' + n.name + '，在原表查看或添加评论（新窗口）')
+        + '" title="打开原表记录，点右上角「评论」查看或添加修改意见">'
+        + commentIcon + (compact ? '' : '原表评论 ↗') + '</a>';
+    }
+
+    async function recordLink(n){
+      var sdk = api.sdk || window.BlockBitable || window.BaseSDK;
+      var br = sdk && sdk.bitable && sdk.bitable.bridge;
+      if (!sourceTable || !sourceTable.id || !n.id || !sourceTable.getViewMetaList || !br || !br.getBitableUrl) return null;
+      if (!gridPromise){
+        gridPromise = withTimeout(sourceTable.getViewMetaList(),5000,"获取表格视图").then(function(views){
+          return views.filter(function(v){
+            return v && v.id && (v.type === 1 || String(v.type).toLowerCase() === "grid");
+          });
+        }).catch(function(){ gridPromise = null; return []; });
+      }
+      var grids = await gridPromise;
+      // 一级和二级清单分别过滤了另一层级，不能按视图顺序选第一个。
+      var grid = grids.find(function(v){ return v.name === n.level + "清单"; })
+              || grids.find(function(v){ return v.name === "功能清单"; });
+      if (!grid || api.table !== sourceTable) return null;
+      var target = {tableId:sourceTable.id, viewId:grid.id, recordId:n.id};
+      var url = new URL(await withTimeout(br.getBitableUrl(target),5000,"获取记录链接"));
+      if (url.protocol !== "https:" || !/(^|[.])(feishu[.]cn|larksuite[.]com)$/.test(url.hostname)) return null;
+      var q = url.searchParams;
+      if (q.get("table") !== target.tableId || q.get("view") !== target.viewId || q.get("record") !== target.recordId) return null;
+      return url.href;
+    }
+
+    function bindComment(link,n){
+      function current(){
+        return link.isConnected && api.table === sourceTable && nodes[n.id] === n;
+      }
+      // 只为当前详情和鼠标、键盘触达的气泡生成链接，列表重绘和同一条目共用请求。
+      function prepare(){
+        if (!recordLinks.has(n)){
+          var request = recordLink(n).catch(function(){ return null; }).then(function(url){
+            if (!url) recordLinks.delete(n);
+            return url;
+          });
+          recordLinks.set(n,request);
+        }
+        return recordLinks.get(n).then(function(url){
+          if (url && current()) link.href = url;
+        });
+      }
+      link.onpointerenter = link.onfocus = prepare;
+      if (!link.classList.contains("fn-row-comment")) prepare();
+      link.onkeydown = function(e){
+        if (e.key === " " || (e.key === "Enter" && !link.href)){
+          e.preventDefault();
+          if (!e.repeat) link.click();
+        }
+      };
+      link.onclick = async function(e){
+        e.stopPropagation();
+        hideHover();
+        if (current() && link.href) return;
+        e.preventDefault();
+        if (!current()){ toast("当前记录已变化，请刷新后重试。",true); return; }
+        if (link.hasAttribute("aria-busy")) return;
+        link.setAttribute("aria-busy","true");
+        await prepare();
+        link.removeAttribute("aria-busy");
+        if (!current()) return;
+        if (!link.href){ toast("无法定位原表记录，请检查清单视图和访问权限后重试。",true); return; }
+        // 长时间等待宿主后，浏览器可能已不允许自动开新页。
+        if (navigator.userActivation && !navigator.userActivation.isActive){
+          toast("原表记录已就绪，请再次点击评论。",false);
+          return;
+        }
+        link.click();
+      };
+    }
+
     function nodeHtml(n, depth){
-      // 卡片右上只保留「X 处缺」与「新增/修改」；行为、UC 等明细在第二行与右侧面板
+      // 评论入口与状态徽标共用行尾，悬停时不改变名称宽度。
       var badges = [];
       if (n.adjust) badges.push('<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>');
       if (n.gaps.length) badges.push('<span class="bd bad">' + n.gaps.length + ' 处缺</span>');
       var dom = n.domains.length ? '<span class="dom">' + n.domains.map(esc).join("、") + '</span>' : "";
-      var draggable = n.level === "二级功能" ? ' draggable="true"' : "";
+      var grip = n.level === "二级功能"
+        ? '<span class="tdrag" draggable="true" role="img" aria-label="拖动此处调整所属一级功能"><span class="grip-dots" aria-hidden="true"></span></span>'
+        : "";
       var droppable = n.level === "一级功能" ? ' data-drop="1"' : "";
       var isCol = !!collapsed[n.id];
       var chev = n.children.length
         ? '<span class="tchev" data-chev="' + n.id + '">' + (isCol ? "▸" : "▾") + '</span>'
-        : '<span class="tchev none"></span>';
+        : (grip ? "" : '<span class="tchev none"></span>');
       return '<div class="tnode" data-id="' + n.id + '">'
-        + '<div class="tcard ' + (n.level === "一级功能" ? "lv1" : "lv2") + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + draggable + droppable + '>' 
-        + '<div class="tline">' + chev + '<span class="tcode">' + esc(n.code) + '</span><span class="tname">' + esc(n.name) + '</span>'
-        + '<span class="tbadges">' + badges.join("") + '</span></div>'
+        + '<div class="tcard ' + (n.level === "一级功能" ? "lv1" : "lv2") + (n.gaps.length ? " gap" : "") + '" data-id="' + n.id + '"' + droppable + '>' + grip
+        + '<div class="tline">' + chev + '<span class="tcode">' + esc(n.code) + '</span><span class="tname"><span class="tname-text">' + esc(n.name) + '</span></span>'
+        + '<span class="tbadges">' + commentLink(n,true) + badges.join("") + '</span></div>'
         + '</div>'
         + (n.children.length ? '<div class="tchildren" data-kids="' + n.id + '"' + (isCol ? ' style="display:none"' : '') + '>'
             + n.children.map(function(c){ return nodeHtml(c, depth + 1); }).join("") + '</div>' : '')
         + '</div>';
     }
 
-    function render(keyword, onlyGap){
+    function render(keyword){
       if (typeof hideHover === "function") hideHover();
       var kw = (keyword || "").trim().toLowerCase();
       function match(n){
-        if (onlyGap && !n.gaps.length) return false;
         if (!kw) return true;
         return (n.code + " " + n.name).toLowerCase().indexOf(kw) >= 0;
       }
@@ -470,7 +551,10 @@
       bind();
     }
 
+    // 仅用于左侧功能列表。FICD 连线提示使用独立的悬停逻辑。
+    var cardDwell = 320, cardExit = 30;
     var hoverTimer = null, hideTimer = null, hoverCard = null, hoverShown = false;
+    var pointerX = 0, pointerY = 0;
     function ucStats(n){
       var map = {};
       function add(u, key){
@@ -483,28 +567,50 @@
       return Object.keys(map).map(function(k){ return map[k]; });
     }
     function hideHover(){
+      clearTimeout(hoverTimer);
+      clearTimeout(hideTimer);
+      hoverTimer = hideTimer = hoverCard = null;
       hoverShown = false;
-      hoverCard = null;
       var h = document.getElementById("funcHover");
       if (h) h.style.display = "none";
     }
-    function hideHoverSoon(){
+    function keepHover(){
       clearTimeout(hideTimer);
-      hideTimer = setTimeout(function(){
-        var h = document.getElementById("funcHover");
-        if (h && h.matches && h.matches(":hover")) return;      // 鼠标进入浮层：保留
-        if (hoverCard && hoverCard.matches && hoverCard.matches(":hover")) return; // 鼠标仍在卡片上
-        hideHover();
-      }, 220);
+      hideTimer = null;
     }
-    function scheduleHover(card){
-      clearTimeout(hoverTimer); clearTimeout(hideTimer);
+    function hideHoverSoon(){
+      if (!hoverShown){ hideHover(); return; }
+      if (hideTimer !== null) return;
+      // 一般移出只安排一次收起，避免反复移动推迟计时。
+      hideTimer = setTimeout(hideHover,cardExit);
+    }
+    // 只取文本节点的边界，排除容器被拉宽的空白。裁切和遮挡由实际命中元素判定。
+    function onNameText(name,x,y){
+      var text = name.querySelector(".tname-text");
+      if (!text || !text.textContent.trim()) return false;
+      var range = document.createRange();
+      range.selectNodeContents(text);
+      var r = range.getBoundingClientRect();
+      return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    }
+    function scheduleHover(card,name,ev){
+      if (ev.pointerType === "touch" || ev.buttons){ hideHover(); return; }
+      pointerX = ev.clientX;
+      pointerY = ev.clientY;
+      if (!onNameText(name,pointerX,pointerY)){ hideHoverSoon(); return; }
+      if (hoverCard !== card) hideHover();
+      keepHover();
+      // 同一名称内连续移动仍算停留，只有离开文字或换行才重新计时。
+      if (hoverShown || hoverTimer !== null) return;
       hoverCard = card;
       hoverTimer = setTimeout(function(){
-        // 计时到点时再确认一次鼠标是否还在卡片上，避免"人已移走仍弹出"
-        if (!hoverCard || !hoverCard.matches || !hoverCard.matches(":hover")){ hoverCard = null; return; }
-        showHover(hoverCard);
-      }, 300);
+        hoverTimer = null;
+        // 显示前按最新坐标核对文字范围和遮挡，兼容截断的名称。
+        if (hoverCard !== card || !card.isConnected
+            || !name.contains(document.elementFromPoint(pointerX,pointerY))
+            || !onNameText(name,pointerX,pointerY)){ hideHover(); return; }
+        showHover(card);
+      },cardDwell);
     }
     function showHover(card){
       var id = card.getAttribute("data-id");
@@ -515,9 +621,9 @@
         h = document.createElement("div");
         h.id = "funcHover";
         document.body.appendChild(h);
-        h.onmouseenter = function(){ clearTimeout(hideTimer); };
-        h.onmouseleave = hideHoverSoon;
       }
+      h.onmouseenter = keepHover;
+      h.onmouseleave = hideHoverSoon;
       var stats = ucStats(n);
       // 以产品特性域为牵引：先列域，再列该域下的 UC
       var domMap = {}, domOrder = [];
@@ -557,34 +663,59 @@
       // 浮层放在所选功能条目的正下方、与条目左缘对齐；下方放不下再翻到条目上方
       var x = Math.round(r.left);
       if (x + hw > window.innerWidth - 10) x = Math.max(10, window.innerWidth - hw - 10);
-      var y = Math.round(r.bottom + 6);
-      if (y + hh > window.innerHeight - 10) y = Math.max(10, Math.round(r.top - hh - 6));
+      var y = Math.round(r.bottom + 3);
+      if (y + hh > window.innerHeight - 10) y = Math.max(10, Math.round(r.top - hh - 3));
+      h.dataset.side = y < r.top ? "above" : "below";
       h.style.left = x + "px";
       h.style.top = y + "px";
     }
 
     function bind(){
+      // 只有本次列表中从手柄发起的拖动才允许更改归属。
+      var dragSource = null;
+      function clearDrag(){
+        if (dragSource) dragSource.classList.remove("dragging");
+        dragSource = null;
+        body.querySelectorAll(".tcard.drop").forEach(function(el){ el.classList.remove("drop"); });
+      }
       body.querySelectorAll(".tcard").forEach(function(el){
+        var id = el.getAttribute("data-id");
+        bindComment(el.querySelector(".fn-comment"),nodes[id]);
         el.onclick = function(e){
-          if (e.target.closest(".tcar")) return;
-          var id = el.getAttribute("data-id");
+          if (e.target.closest(".tcar,.tdrag,.fn-comment")) return;
           body.querySelectorAll(".tcard.on").forEach(function(x){ x.classList.remove("on"); });
           el.classList.add("on");
           showDetail(id);
         };
-        el.ondragstart = function(e){
-          if (el.getAttribute("draggable") !== "true") return;
-          e.dataTransfer.setData("text/plain", el.getAttribute("data-id"));
-          e.dataTransfer.effectAllowed = "move";
-        };
+        var grip = el.querySelector(".tdrag");
+        if (grip){
+          grip.ondragstart = function(e){
+            hideHover();
+            dragSource = el;
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain",el.dataset.id);
+            var r = el.getBoundingClientRect();
+            e.dataTransfer.setDragImage(el,e.clientX-r.left,e.clientY-r.top);
+            el.classList.add("dragging");
+          };
+          grip.ondragend = clearDrag;
+        }
         if (el.getAttribute("data-drop") === "1"){
-          el.ondragover = function(e){ e.preventDefault(); el.classList.add("drop"); };
-          el.ondragleave = function(){ el.classList.remove("drop"); };
+          el.ondragenter = el.ondragover = function(e){
+            if (!dragSource) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            el.classList.add("drop");
+          };
+          el.ondragleave = function(e){
+            if (!el.contains(e.relatedTarget)) el.classList.remove("drop");
+          };
           el.ondrop = function(e){
-            e.preventDefault(); el.classList.remove("drop");
-            var childId = e.dataTransfer.getData("text/plain");
-            if (!childId || childId === el.getAttribute("data-id")) return;
-            reparent(childId, el.getAttribute("data-id"));
+            if (!dragSource) return;
+            e.preventDefault();
+            var childId = dragSource.dataset.id;
+            clearDrag();
+            reparent(childId,el.dataset.id);
           };
         }
       });
@@ -601,8 +732,26 @@
         };
       });
       body.querySelectorAll(".tcard").forEach(function(card){
-        card.onmouseenter = function(){ scheduleHover(card); };
-        card.onmouseleave = function(){ clearTimeout(hoverTimer); hideHoverSoon(); };
+        var name = card.querySelector(".tname");
+        card.onmouseenter = function(){
+          if (hoverCard && hoverCard !== card) hideHover();
+        };
+        // 点击名称时按下会收起浮窗，松开后停留在原处也能重新触发。
+        name.onpointerenter = name.onpointermove = name.onpointerup = function(ev){
+          scheduleHover(card,name,ev);
+        };
+        name.onpointerleave = name.onpointercancel = hideHoverSoon;
+        card.onmousemove = function(ev){
+          if (!hoverShown || hoverCard !== card || name.contains(ev.target)) return;
+          // 穿过内边距时只在继续向浮窗移动的瞬间续期，停在空白处仍会收起。
+          var r = name.getBoundingClientRect(), h = document.getElementById("funcHover");
+          var toward = h.dataset.side === "above"
+            ? ev.clientY <= r.top && ev.movementY < 0
+            : ev.clientY >= r.bottom && ev.movementY > 0;
+          if (toward && ev.clientX >= r.left && ev.clientX < r.right) keepHover();
+          hideHoverSoon();
+        };
+        card.onmouseleave = hideHoverSoon;
       });
       body.querySelectorAll(".tcar").forEach(function(car){
         car.onclick = function(e){
@@ -629,14 +778,7 @@
         var hit = null;
         recs.forEach(function(r){ if (r.recordId === childId) hit = r; });
         if (!hit) return false;
-        var f = F.parent;
-        var v = hit.fields ? hit.fields[f.id] : null;
-        var ids = [];
-        (Array.isArray(v) ? v : [v]).forEach(function(x){
-          if (x && Array.isArray(x.recordIds)) ids.push.apply(ids, x.recordIds);
-          else if (x && Array.isArray(x.record_ids)) ids.push.apply(ids, x.record_ids);
-        });
-        return ids.indexOf(parentId) >= 0;
+        return linkIds(hit, F.parent).indexOf(parentId) >= 0;
       });
     }
 
@@ -734,7 +876,7 @@
       }).then(function(ok2){
         if (!ok2) throw new Error("写入后回读未发现新父级");
         toast("已挂到 " + parent.code, false);
-        build(); render(document.getElementById("treeSearch").value, onlyGap); showDetail(childId);
+        build(); render(document.getElementById("treeSearch").value); showDetail(childId);
       }).catch(function(err){
         toast("写入失败：" + ((err && err.message) || err), true);
       });
@@ -791,7 +933,7 @@
         var now = key === "def" ? n2.def : key === "req" ? n2.req : n2.con;
         if ((now || "") !== (val || "")) throw new Error("回读内容不一致");
         if (typeof toast === "function") toast("已保存「" + (key === "def" ? "功能定义" : key === "req" ? "功能性能要求" : "实现约束") + "」", false);
-        render(document.getElementById("treeSearch").value, onlyGap);
+        render(document.getElementById("treeSearch").value);
         showDetail(id);
       }).catch(function(err){
         if (typeof toast === "function") toast("保存失败：" + ((err && err.message) || err), true);
@@ -866,7 +1008,7 @@
 
     /* ---------- 功能架构图（BDD 风格）：左侧上游 → 本功能 → 右侧下游；折线箭头 + 线上写承载数据 ---------- */
     /* ---------- 全系统总图：当前功能居中 → 直接相关按「发出/接收」分列左右 → 其余环绕外圈；块大小按连接数；直线直连不重合，跨中心的长线绕行 ---------- */
-    /* ---------- 全系统总图：按一级功能分列（组内按编号连续）· 行按连线对齐 · 正交走廊走线（横平竖直，不斜穿、不穿块、不重合） ---------- */
+    /* ---------- 全系统总图：按接口关系排布 · 节点自适应 · 正交走廊走线（横平竖直，不斜穿、不穿块、不重合） ---------- */
     function globalArchBlock(n, sysMode){
       function shortP(t){ return String(t || "").replace(/^[A-Za-z0-9_-]+\s+/, ""); }
       function wrapPx(str, maxPx, fs){
@@ -877,12 +1019,11 @@
         }
         if (cur) lines.push(cur); return lines.length ? lines : [""];
       }
-      function tcut(str, k){ str = String(str || ""); return str.length > k ? str.slice(0, k - 1) + "…" : str; }
 
       /* ---- 1. 按 REF.ficd 现算聚合边（(from,to) 聚合，字段多值 split） ---- */
-      var edges = {}, totalF = 0;
+      var edges = {};
       Object.keys(REF.ficd).forEach(function(id){
-        var it = REF.ficd[id]; if (!it) return; totalF++;
+        var it = REF.ficd[id]; if (!it) return;
         var dirs = String(it.dir || "").split("→").map(function(x){ return x.trim(); });
         var leftP = dirs[0] && dirs[0] !== "GAC-A6" ? shortP(dirs[0]) : "";
         var rightP = dirs[1] && dirs[1] !== "GAC-A6" ? shortP(dirs[1]) : "";
@@ -893,28 +1034,22 @@
         froms.forEach(function(a){ tos.forEach(function(b){ if (!a || !b || a === b) return; var k = a + "|" + b; (edges[k] = edges[k] || { from: a, to: b, items: [] }).items.push(it); }); });
       });
       var fn = {}; list.forEach(function(x){ if (x.level === "二级功能") fn[x.code] = x; });
-      var cur = sysMode ? "__SYS__" : n.code;
       var fns = Object.keys(fn).sort();
       var pset = {}; Object.keys(edges).forEach(function(k){ var e = edges[k]; if (!fn[e.from]) pset[e.from] = 1; if (!fn[e.to]) pset[e.to] = 1; });
       var parties = Object.keys(pset).sort();
       var allCodes = fns.concat(parties);
       var deg = {}; allCodes.forEach(function(c){ deg[c] = 0; });
       Object.keys(edges).forEach(function(k){ var e = edges[k]; if (deg[e.from] != null) deg[e.from]++; if (deg[e.to] != null) deg[e.to]++; });
-      var curIsFn = !!fn[cur];
-      var rel = {};
-      Object.keys(edges).forEach(function(k){ var e = edges[k]; if (e.from === cur) rel[e.to] = 1; else if (e.to === cur) rel[e.from] = 1; });
-
-      /* ---- 2. 列计划：按一级功能（AFxx）语义分列，列内按组连续；连线最密的组排在一起 ----
-         左相关方(0) | 感知导航(1) | 任务与飞控(2) | 显示通信防护(3) | 机体舱室应急(4) | 公共资源与保障(5) | 右相关方(6)
-         顺序由连接强度优化得到（行按组连续 + 连线加权行距最小），数据增删时新块会落到最短列。 */
+      // 两种总图共享邻接排位，坐标由名称、端口和实际连线决定。
       var COLP = [
-        ["运营方","自然环境","备份操控员","操控员","乘员","卫星导航系统","飞行主管","起降场地"],
-        ["AF14","AF03"],
-        ["AF13","AF12","AF05","AF06","AF04"],
-        ["AF19","AF15","AF10"],
-        ["AF02","AF01","AF16"],
-        ["AF11","AF09","AF17","AF18","AF08","AF07"],
-        ["维护升级终端","高域云服务器","维修主管","维修员","机队服务站","机务地勤","应急保障团队","系留与运输"]
+        ["A6-AF10-03", "A6-AF01-02", "维修主管", "维修员", "飞行主管", "A6-AF19-01", "运营方", "A6-AF02-04", "A6-AF16-04", "A6-AF01-01"],
+        ["A6-AF01-04", "A6-AF17-01", "A6-AF17-02", "维护升级终端", "A6-AF18-02", "A6-AF15-03", "A6-AF15-01", "A6-AF15-02", "乘员", "A6-AF01-05"],
+        ["A6-AF07-02", "系留与运输", "机务地勤", "A6-AF10-04", "高域云服务器", "机队服务站", "A6-AF18-01", "A6-AF10-01", "A6-AF16-03", "A6-AF10-02"],
+        ["A6-AF14-01", "A6-AF02-06", "A6-AF08-01", "A6-AF18-03", "A6-AF04-01", "A6-AF12-02", "A6-AF12-03", "A6-AF04-04", "A6-AF13-04", "A6-AF05-01"],
+        ["A6-AF01-03", "A6-AF09-01", "A6-AF04-03", "A6-AF03-08", "A6-AF14-02", "操控员", "A6-AF13-02", "A6-AF13-03", "A6-AF13-01", "A6-AF04-02"],
+        ["A6-AF11-01", "A6-AF02-02", "A6-AF02-03", "A6-AF08-02", "A6-AF14-04", "A6-AF05-02", "A6-AF06-02", "A6-AF03-05", "A6-AF03-06", "A6-AF16-02"],
+        ["自然环境", "应急保障团队", "A6-AF18-04", "A6-AF12-01", "A6-AF03-09", "A6-AF03-04", "A6-AF06-01", "A6-AF03-03", "A6-AF03-01", "备份操控员"],
+        ["A6-AF02-05", "A6-AF16-01", "A6-AF02-01", "A6-AF13-05", "A6-AF10-05", "A6-AF03-07", "A6-AF03-02", "A6-AF07-01", "卫星导航系统", "起降场地"]
       ];
       var columns = COLP.map(function(){ return []; });
       var seen = {};
@@ -981,6 +1116,8 @@
           var fcode = f.end === "u" ? fe.from : fe.to;
           var fopp = fs2 === "L" ? "R" : "L";
           var fgain = loads[fcode][fs2] - loads[fcode][fopp];
+          // 端口尚有空间时优先朝向对端，少绕一列。
+          if (loads[fcode][fs2] <= 12) continue;
           if (fgain >= 2 && fgain > bGain){ bGain = fgain; bf = f; }
         }
         if (!bf) break;
@@ -989,60 +1126,14 @@
         loads[bcode][bs]--; loads[bcode][bmo]++;
         if (bf.end === "u") sideU[bf.e] = bmo; else sideV[bf.e] = bmo;
       }
-      var maxSide = 0;
-      allCodes.forEach(function(c){ if (loads[c].L > maxSide) maxSide = loads[c].L; if (loads[c].R > maxSide) maxSide = loads[c].R; });
-
-      /* ---- 4. 几何参数：块统一高，端口按侧均布；列间走廊分 R/G/L 三区（G 区给相邻列的 Z 形共用竖轨） ---- */
-      var BW = 170, FS = 11.4, CF = 9.4, PS = 10, SP = 22, LSP = 22, PAD = 18, MINH = 66;
-      var BH = Math.max(MINH, (maxSide - 1) * PS + 22);
-      // 列微偏移：相邻列同排的「相邻列 Z 形折线横段」错开 ≥1px，避免同 y 重叠（对本图搜索得到，均在 ±2px 内）
-      var COL_OFF = [-2, -1, 0, 0, 0, 1, 2];
-      function colYOff(c){ return COL_OFF[c] != null ? COL_OFF[c] : (c - (C - 1) / 2) * 0.9; }
+      // 全系统和功能详情使用同一套几何参数。完成布线后才读取选中功能。
+      var BW = 348, FS = 40, CF = 26;
+      var PS = 12, SP = 11, LSP = 12, PAD = 18;
+      var lineH = 45, codeH = 30;
       function corrOf(col, side){ return side === "R" ? col + 1 : col; }
-      var corridorR = [], corridorG = [], corridorL = [];
-      for (var ck = 0; ck <= C; ck++){ corridorR.push([]); corridorG.push([]); corridorL.push([]); }
-      E.forEach(function(e){
-        var ku = corrOf(e.cu, sideU[e.i]), kv = corrOf(e.cv, sideV[e.i]);
-        if (ku === kv){
-          if (e.cu === e.cv){ if (sideU[e.i] === "R") corridorR[ku].push(e); else corridorL[ku].push(e); }
-          else corridorG[ku].push(e);
-        } else {
-          if (sideU[e.i] === "R") corridorR[ku].push(e); else corridorL[ku].push(e);
-          if (sideV[e.i] === "R") corridorR[kv].push(e); else corridorL[kv].push(e);
-        }
-      });
-      var corrW = [], corrX = [], colX = [];
-      for (ck = 0; ck <= C; ck++){
-        var cr = corridorR[ck].length, cg = corridorG[ck].length, cl = corridorL[ck].length;
-        var nz = (cr ? 1 : 0) + (cg ? 1 : 0) + (cl ? 1 : 0);
-        corrW[ck] = 24 + (cr + cg + cl) * SP + Math.max(0, nz - 1) * 8;
-      }
-      var xs = PAD;
-      for (var cc0 = 0; cc0 < C; cc0++){ corrX[cc0] = xs; xs += corrW[cc0]; colX[cc0] = xs; xs += BW; }
-      corrX[C] = xs; xs += corrW[C];
-      var TW = Math.ceil(xs + PAD);
-
-      var trackX = [];
-      for (ck = 0; ck <= C; ck++) trackX.push({});
-      for (ck = 0; ck <= C; ck++){
-        var vx0 = corrX[ck] + 12;
-        var zones = [corridorR[ck], corridorG[ck], corridorL[ck]];
-        var nz2 = 0, zi;
-        for (zi = 0; zi < 3; zi++) if (zones[zi].length) nz2++;
-        var doneZ = 0;
-        for (zi = 0; zi < 3; zi++){
-          var zone = zones[zi]; if (!zone.length) continue;
-          for (var zj = 0; zj < zone.length; zj++){
-            var ze = zone[zj];
-            var zx = vx0 + (zj + 0.5) * SP;
-            if (!trackX[ck][ze.i]) trackX[ck][ze.i] = [];
-            trackX[ck][ze.i].push(zx);
-          }
-          vx0 += zone.length * SP;
-          doneZ++;
-          if (doneZ < nz2) vx0 += 8;
-        }
-      }
+      var colX = [], trackX = columns.map(function(){ return {}; });
+      trackX.push({});
+      var ck, xs, TW;
 
       /* ---- 5. 横向干线：远跨列边每条占一条独立行间车道（y 唯一，不重合） ---- */
       var lanes = [];
@@ -1073,8 +1164,32 @@
         laneY.push({});
         for (var lj = 0; lj < lanes[ck].length; lj++) laneY[ck][lanes[ck][lj].i] = 6 + (lj + 0.5) * LSP;
       }
+      var rowH = [], nodeH = {}, nodeW = {}, sysLines = {}, pull = {};
+      function balancedLines(name){
+        var lines = wrapPx(name, BW-22, FS);
+        if (lines.length < 2) return lines;
+        var width = Math.ceil(name.length/lines.length);
+        var balanced = wrapPx(name, Math.min(width*FS,BW-22), FS);
+        return balanced.length === lines.length ? balanced : lines;
+      }
+      allCodes.forEach(function(code){
+        pull[code] = 0;
+        sysLines[code] = balancedLines(fn[code] ? fn[code].name : code);
+        var count = sysLines[code].length;
+        var longest = Math.max.apply(null,sysLines[code].map(function(line){ return line.replace(/[^ -~]/g,"aa").length*FS/2; }));
+        nodeW[code] = Math.min(BW,Math.max((fn[code] ? 8 : 5)*CF, Math.ceil(longest)+32));
+        var textH = count*lineH + (fn[code] ? codeH : 0) + 20;
+        var portH = Math.max(loads[code].L, loads[code].R)*PS + 24;
+        nodeH[code] = Math.max(textH, portH);
+        var r = rowOf[code];
+        rowH[r] = Math.max(rowH[r] || 0, nodeH[code]);
+      });
+      E.forEach(function(e){
+        var sign = Math.sign(e.rv-e.ru);
+        pull[e.from] += sign; pull[e.to] -= sign;
+      });
       var yy = PAD;
-      for (var rr0 = 0; rr0 < R; rr0++){ chTop[rr0] = yy; yy += chH[rr0]; rowY[rr0] = yy; yy += BH; }
+      for (var rr0 = 0; rr0 < R; rr0++){ chTop[rr0] = yy; yy += chH[rr0]; rowY[rr0] = yy; yy += rowH[rr0]; }
       chTop[R] = yy; yy += chH[R];
       var TH = Math.ceil(yy + PAD);
 
@@ -1082,7 +1197,10 @@
       var rect = {};
       allCodes.forEach(function(code){
         var cc1 = colOf[code], rr1 = rowOf[code];
-        rect[code] = { x: colX[cc1], y: rowY[rr1], w: BW, h: BH, c: cc1, r: rr1 };
+        // 在各自行带的空余空间内向连接较多的一侧靠拢，整格移动，保留交错端口。
+        var slack = (rowH[rr1]-nodeH[code])/2;
+        var shift = Math.round(Math.floor(slack/PS)*pull[code]/Math.max(1,deg[code]))*PS;
+        rect[code] = {y:rowY[rr1]+slack+shift, w:nodeW[code], h:nodeH[code], c:cc1, r:rr1};
       });
       var ports = {};
       allCodes.forEach(function(c){ ports[c] = { L: [], R: [] }; });
@@ -1095,13 +1213,46 @@
         ["L", "R"].forEach(function(side){
           var ps = ports[code][side];
           ps.sort(function(a, b){ var ka = a.kind === "out" ? 0 : 1, kb = b.kind === "out" ? 0 : 1; if (ka !== kb) return ka - kb; return (a.otherRow - b.otherRow) || (a.otherCol - b.otherCol) || (a.e - b.e); });
-          var m = ps.length, span = (m - 1) * PS;
-          var y0 = rect[code].y + (BH - span) / 2 + colYOff(rect[code].c);
+          // 走廊左右两侧相差半个端口间距，避免相向水平段重合。
+          var y0 = rect[code].y + rect[code].h/2 - Math.floor(ps.length/2)*PS + (side === "L" ? PS/2 : 0);
           ps.forEach(function(p, j){ portY[p.e + "|" + (p.kind === "out" ? "u" : "v")] = y0 + j * PS; });
         });
       });
 
       /* ---- 7. 生成正交折线：同列/相邻列 Z/U 形（2 拐），远跨列走行间干线（4 拐） ---- */
+      // 仅纵向区间不相交且有端点间隙的线段可复用同一竖轨。
+      {
+        var spans = trackX.map(function(){ return []; });
+        E.forEach(function(e){
+          var u = corrOf(e.cu,sideU[e.i]), v = corrOf(e.cv,sideV[e.i]);
+          var a = portY[e.i+"|u"], b = portY[e.i+"|v"];
+          function add(k,y,z){ spans[k].push({i:e.i, lo:Math.min(y,z), hi:Math.max(y,z)}); }
+          if (u === v) add(u,a,b);
+          else {
+            var midY = chTop[e.channel]+laneY[e.channel][e.i];
+            add(u,a,midY); add(v,b,midY);
+          }
+        });
+        xs = PAD;
+        spans.forEach(function(group,k){
+          var ends = [];
+          group.sort(function(a,b){ return a.lo-b.lo || a.hi-b.hi; });
+          group.forEach(function(seg){
+            var slot = 0;
+            while (slot < ends.length && ends[slot]+SP > seg.lo) slot++;
+            ends[slot] = seg.hi;
+            trackX[k][seg.i] = [xs+16+slot*SP];
+          });
+          xs += ends.length ? 32+(ends.length-1)*SP : 12;
+          if (k < C){ colX[k] = xs; xs += BW; }
+        });
+        TW = xs+PAD;
+        allCodes.forEach(function(code){
+          var p = rect[code], load = loads[code];
+          var bias = (load.R-load.L)/Math.max(1,load.R+load.L);
+          p.x = colX[p.c]+Math.round((BW-p.w)*(0.5+0.42*bias));
+        });
+      }
       function portPoint(code, side, y){ var r = rect[code]; return { x: side === "R" ? r.x + r.w : r.x, y: y }; }
       function dedupe(pts){
         var out = [];
@@ -1135,83 +1286,166 @@
         paths.push(dedupe(pts));
       });
 
+      // 在每条走廊内独立排列平行轨道。仅移动轨道，不移动端口或增添折点。
+      // 交换两条轨道只改变它们与彼此引出段的交叉数，按此计算插入代价。
+      function orderTracks(groups, axis){
+        var other = axis === "x" ? "y" : "x";
+        groups.forEach(function(group){
+          var bySlot = new Map();
+          group.forEach(function(seg){
+            var points = paths[seg.i], j = seg.j;
+            var a = points[j], b = points[j+1], slot = a[axis];
+            if (!bySlot.has(slot)) bySlot.set(slot,[]);
+            bySlot.get(slot).push({a:a,b:b,forwardA:points[j-1][axis]>slot,
+              forwardB:points[j+2][axis]>slot,lo:Math.min(a[other],b[other]),hi:Math.max(a[other],b[other])});
+          });
+          function cost(left,right){
+            var count = 0;
+            left.forEach(function(l){ right.forEach(function(r){
+              if (l.forwardA && r.lo<l.a[other] && l.a[other]<r.hi) count++;
+              if (l.forwardB && r.lo<l.b[other] && l.b[other]<r.hi) count++;
+              if (!r.forwardA && l.lo<r.a[other] && r.a[other]<l.hi) count++;
+              if (!r.forwardB && l.lo<r.b[other] && r.b[other]<l.hi) count++;
+            }); });
+            return count;
+          }
+          var slots = Array.from(bySlot.keys()).sort(function(a,b){ return a-b; });
+          var order = slots.map(function(x){ return bySlot.get(x); });
+          var costs = order.map(function(a){ return order.map(function(b){ return cost(a,b); }); });
+          var seq = [];
+          order.forEach(function(_,i){
+            var best = seq.length, delta = 0, min = 0;
+            for (var j = seq.length-1; j>=0; j--){
+              delta += costs[i][seq[j]]-costs[seq[j]][i];
+              if (delta<min){ min=delta; best=j; }
+            }
+            seq.splice(best,0,i);
+          });
+          // 再将每条轨道移到使总交叉数下降最多的位置。
+          for (var pass=0; pass<3; pass++){
+            var changed = false;
+            order.forEach(function(_,i){
+              var old = seq.indexOf(i), best = old, min = 0;
+              for (var dir=-1; dir<=1; dir+=2){
+                var delta = 0;
+                for (var j=old+dir; j>=0 && j<seq.length; j+=dir){
+                  delta += dir*(costs[seq[j]][i]-costs[i][seq[j]]);
+                  if (delta<min){ min=delta; best=j; }
+                }
+              }
+              if (old!==best){ seq.splice(old,1); seq.splice(best,0,i); changed=true; }
+            });
+            if (!changed) break;
+          }
+          seq.forEach(function(id,index){
+            order[id].forEach(function(seg){ seg.a[axis] = seg.b[axis] = slots[index]; });
+          });
+        });
+      }
+      var vertical = trackX.map(function(){ return []; });
+      var horizontal = lanes.map(function(){ return []; });
+      E.forEach(function(e){
+        var pts = paths[e.i];
+        if (pts.length < 4) return;
+        vertical[corrOf(e.cu,sideU[e.i])].push({i:e.i,j:1});
+        if (pts.length === 6){
+          horizontal[e.channel].push({i:e.i,j:2});
+          vertical[corrOf(e.cv,sideV[e.i])].push({i:e.i,j:3});
+        }
+      });
+      orderTracks(vertical,"x");
+      // 同一横向通道中共用一个竖轨的端点不能交换先后，否则竖段会重合。
+      horizontal.forEach(function(group,k){
+        var uses = new Map();
+        group.forEach(function(seg){
+          paths[seg.i].slice(2,4).forEach(function(p){ uses.set(p.x,(uses.get(p.x)||0)+1); });
+        });
+        horizontal[k] = group.filter(function(seg){
+          return paths[seg.i].slice(2,4).every(function(p){ return uses.get(p.x)===1; });
+        });
+      });
+      orderTracks(horizontal,"y");
+
+      // 仅消除相邻同排端口错位造成的半格台阶。固定块、其他路径及已有交叉的位置顺序。
+      function canAlign(e, y){
+        var pts = paths[e.i], x0 = Math.min(pts[0].x,pts[3].x), x1 = Math.max(pts[0].x,pts[3].x);
+        var gap = PS/2;
+        for (var code of [e.from,e.to]){
+          var box = rect[code];
+          if (y < box.y+10 || y > box.y+box.h-10) return false;
+        }
+        for (var i=0; i<paths.length; i++){
+          if (i===e.i) continue;
+          var q = paths[i];
+          for (var j=1; j<q.length; j++){
+            var a=q[j-1], b=q[j];
+            if (Math.max(a.x,b.x)<x0 || Math.min(a.x,b.x)>x1) continue;
+            if (a.y===b.y){
+              // 同一块侧边保留完整端口间距，其他平行段至少相隔半格。
+              var port = a.x===x0 || b.x===x0 || a.x===x1 || b.x===x1;
+              if (Math.abs(y-a.y)<(port ? PS : gap)) return false;
+            } else {
+              var lo=Math.min(a.y,b.y), hi=Math.max(a.y,b.y);
+              if (Math.abs(y-lo)<gap || Math.abs(y-hi)<gap) return false;
+              var oldY=(a.x<pts[1].x)===(pts[0].x<pts[1].x) ? pts[0].y : pts[3].y;
+              if ((lo<oldY && oldY<hi)!==(lo<y && y<hi)) return false;
+            }
+          }
+        }
+        return true;
+      }
+      E.forEach(function(e){
+        var pts = paths[e.i];
+        if (pts.length!==4 || Math.abs(e.cu-e.cv)!==1 || e.ru!==e.rv ||
+            Math.abs(pts[0].y-pts[3].y)!==PS/2) return;
+        for (var y of [pts[3].y,pts[0].y]){
+          if (!canAlign(e,y)) continue;
+          paths[e.i]=[{x:pts[0].x,y:y},{x:pts[3].x,y:y}];
+          break;
+        }
+      });
+
       /* ---- 8. 画线（高亮：流入绿 / 发出紫；其余淡线），箭头在入块边界 ---- */
-      var dimPaths = [], hiPaths = [], sysPaths = [];
+      var cur = !sysMode && fn[n.code] ? n.code : null;
+      var rel = new Set(), edgePaths = [];
+      // 只切换颜色和线宽，桥、补段、箭头与其所属的路径共用同一份样式。
+      var paints = E.map(function(e){
+        if (!cur) return {dir:"", stroke:"#6B7FA3", arrow:"#394F75", width:1.8};
+        if (e.from !== cur && e.to !== cur)
+          return {dir:"", stroke:"#CDD4DF", arrow:"#BEC9D9", width:1.8};
+        var out = e.from === cur, color = out ? "#B01E8A" : "#087340";
+        rel.add(out ? e.to : e.from);
+        return {dir:out ? "out" : "in", stroke:color, arrow:color, width:3.4};
+      });
       E.forEach(function(e){
         var pts = paths[e.i];
         var d = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
         for (var pi = 1; pi < pts.length; pi++) d += " L " + pts[pi].x.toFixed(1) + " " + pts[pi].y.toFixed(1);
         var last = pts[pts.length - 1], prev = pts[pts.length - 2];
         var ux = last.x - prev.x, uy = last.y - prev.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
-        var isHi = e.from === cur || e.to === cur;
-        var tipCol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#B01E8A" : "#0B8A47") : "#9BA8C0";
-        var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * 7 - uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 + ux * 3.3).toFixed(1) + ' ' + (last.x - ux * 7 + uy * 3.3).toFixed(1) + ',' + (last.y - uy * 7 - ux * 3.3).toFixed(1) + '" fill="' + tipCol + '"/>';
+        var paint = paints[e.i], tipCol = paint.arrow;
+        var arrowLength = 11, arrowHalf = 4.7;
+        var tip = '<polygon points="' + last.x.toFixed(1) + ',' + last.y.toFixed(1) + ' ' + (last.x - ux * arrowLength - uy * arrowHalf).toFixed(1) + ',' + (last.y - uy * arrowLength + ux * arrowHalf).toFixed(1) + ' ' + (last.x - ux * arrowLength + uy * arrowHalf).toFixed(1) + ',' + (last.y - uy * arrowLength - ux * arrowHalf).toFixed(1) + '" fill="' + tipCol + '"/>';
         var fdata = e.items.map(function(it){ return (it.code || "") + "|" + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("\n");
-        var eattr = ' class="arch-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '" data-ficd="' + esc(fdata) + '" data-dir="' + (sysMode ? "" : (e.to === cur ? "in" : (e.from === cur ? "out" : ""))) + '"';
-        // 线上 ⓘ 标记：提示鼠标移上去可看 FICD（放路径中点）
-        var totL = 0, pi;
-        for (pi = 1; pi < pts.length; pi++) totL += Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y);
-        var halfL = totL / 2, accL = 0, bmx = pts[0].x, bmy = pts[0].y;
-        for (pi = 1; pi < pts.length; pi++){ var sl = Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].y - pts[pi - 1].y); if (sl > 0 && accL + sl >= halfL){ var bt = (halfL - accL) / sl; bmx = pts[pi - 1].x + (pts[pi].x - pts[pi - 1].x) * bt; bmy = pts[pi - 1].y + (pts[pi].y - pts[pi - 1].y) * bt; break; } accL += sl; }
-        var bcol = sysMode ? "#6B7FA3" : isHi ? (e.from === cur ? "#B01E8A" : "#0B8A47") : "#8A98B0";
-        var badge = '<g class="edge-badge"><circle cx="' + bmx.toFixed(1) + '" cy="' + bmy.toFixed(1) + '" r="5.6" fill="#FBF9F3" stroke="' + bcol + '" stroke-width="1"/><text x="' + bmx.toFixed(1) + '" y="' + (bmy + 3).toFixed(1) + '" font-size="8.5" font-weight="700" fill="' + bcol + '" text-anchor="middle">i</text></g>';
-        if (sysMode){ sysPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#6B7FA3" stroke-width="1.1" stroke-linejoin="round"/>' + tip + badge + '</g>'); return; }
-        if (isHi){
-          var col = e.from === cur ? "#B01E8A" : "#0B8A47";
-          hiPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.3" stroke-linejoin="round"/>' + tip + badge + '</g>');
-        } else {
-          dimPaths.push('<g' + eattr + '><path d="' + d + '" fill="none" stroke="#B6C0D2" stroke-width="0.9" opacity="0.26" stroke-linejoin="round"/>' + tip + badge + '</g>');
-        }
+        edgePaths.push('<g class="arch-edge" data-edge="'+e.i+'" data-from="'+esc(e.from)+'" data-to="'+esc(e.to)+'" data-ficd="'+esc(fdata)+'" data-dir="'+paint.dir+'">'
+          + '<path d="'+d+'" fill="none" stroke="'+paint.stroke+'" stroke-width="'+paint.width+'" stroke-linejoin="round"/>'+tip+'</g>');
       });
 
-      /* ---- 9. 高亮边 FICD 标签：写在所属线上，方向沿线段的走向（横向左→右，纵向顺流 +90°/−90°） ---- */
-      var labels = [];
-      function edgeLabelText(e){
-        if (e.items.length > 4) return e.items.length + " 条 FICD";
-        return e.items.map(function(it){ return (it.code ? it.code + " " : "") + (it.data || String(it.name || "").replace(/^FICD[-\w]*\s+/, "")); }).join("；");
-      }
-      E.forEach(function(e){
-        if (e.from !== cur && e.to !== cur) return;
-        var pts = paths[e.i]; if (!pts || pts.length < 2) return;
-        var bi = 1, bl = -1;
-        for (var i = 1; i < pts.length; i++){
-          var dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
-          var L = Math.abs(dx) + Math.abs(dy);
-          if (L > bl){ bl = L; bi = i; }
-        }
-        var x0 = pts[bi - 1].x, y0 = pts[bi - 1].y, x1 = pts[bi].x, y1 = pts[bi].y;
-        var mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-        var horiz = Math.abs(y1 - y0) < 0.01;
-        var col = e.from === cur ? "#8C1268" : "#0B6B3A";
-        var txt = edgeLabelText(e);
-        var tr = horiz ? "" : ' transform="rotate(' + (y1 > y0 ? 90 : -90) + ' ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ')"';
-        labels.push('<text class="lbl" x="' + mx.toFixed(1) + '" y="' + my.toFixed(1) + '"' + tr + ' font-size="9.5" font-weight="600" fill="' + col + '" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="#FBF9F3" stroke-width="3.6" stroke-linejoin="round">' + esc(txt) + '</text>');
-      });
-
-      /* ---- 10. 画块（保持原配色/高亮/低亮；块统一大小，高度随最大单侧端口数） ---- */
       var blocks = [];
-      columns.forEach(function(arr){
-        arr.forEach(function(nd){
-          var code = nd.code, p = rect[code];
-          if (fn[code]){
-            var isCur = code === cur, unrel = !sysMode && !isCur && !rel[code];
-            var lines = wrapPx(fn[code].name, BW - 22, FS);
-            var lh = 13.2, th = lines.length * lh + 14, ty = p.y + (BH - th) / 2;
-            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + (unrel ? ' opacity="0.32"' : '') + '><title>' + esc(code + " " + fn[code].name + "（" + deg[code] + " 对关系）") + '</title>'
-              + (isCur ? '<rect x="' + (p.x - 3).toFixed(1) + '" y="' + (p.y - 3).toFixed(1) + '" width="' + (p.w + 6).toFixed(1) + '" height="' + (p.h + 6).toFixed(1) + '" rx="8" fill="none" stroke="#6C70C9" stroke-opacity="0.55" stroke-width="2.2"/>' : '')
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (isCur ? "#42469A" : rel[code] ? "#B6BAE8" : "#E9F1FC") + '" stroke="' + (isCur ? "#1E2366" : rel[code] ? "#3F4494" : "#2E5A96") + '" stroke-width="' + (isCur ? 2.2 : rel[code] ? 1.5 : 1.2) + '"/>'
-              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 10).toFixed(1) + '" font-size="' + CF + '" fill="' + (isCur ? "#C9D1F5" : rel[code] ? "#434A8F" : "#5A6E8C") + '">' + esc(code) + '</text>'
-              + lines.map(function(ln, ii){ return '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (ty + 22 + ii * lh).toFixed(1) + '" font-size="' + FS + '" font-weight="600" fill="' + (isCur ? "#FFFFFF" : rel[code] ? "#1A1D4D" : "#1B2B45") + '">' + esc(ln) + '</text>'; }).join("")
-              + '</g>');
-          } else {
-            blocks.push('<g class="arch-node" data-code="' + esc(code) + '"' + ((sysMode || rel[code]) ? '' : ' opacity="0.32"') + '><title>' + esc(code + "（" + deg[code] + " 对关系）") + '</title>'
-              + '<rect x="' + p.x.toFixed(1) + '" y="' + p.y.toFixed(1) + '" width="' + p.w.toFixed(1) + '" height="' + p.h.toFixed(1) + '" rx="5" fill="' + (sysMode ? "#E9F6EC" : rel[code] ? "#D6EDDD" : "#E9F6EC") + '" stroke="' + (sysMode ? "#6BAF80" : rel[code] ? "#3C8F5A" : "#6BAF80") + '" stroke-width="' + (sysMode ? 1.2 : rel[code] ? 1.5 : 1.2) + '"/>'
-              + '<text x="' + (p.x + 9).toFixed(1) + '" y="' + (p.y + BH / 2 + 4).toFixed(1) + '" font-size="11.3" font-weight="600" fill="#1E5E33">' + esc(tcut(code, 8)) + '</text></g>');
-          }
-        });
+      allCodes.forEach(function(code){
+        var p = rect[code], isFn = !!fn[code], current = code===cur, near = rel.has(code);
+        var rows = sysLines[code], center = p.x+p.w/2;
+        var top = p.y+(p.h-rows.length*lineH-(isFn ? codeH : 0))/2;
+        var ink = current ? "#1E2366" : isFn ? "#2E5A96" : "#30704B";
+        var fill = current ? "#42469A" : isFn ? (near ? "#B6BAE8" : "#E9F1FC") : (near ? "#D6EDDD" : "#E9F6EC");
+        var title = isFn ? code+" "+fn[code].name : code;
+        blocks.push('<g class="arch-node" data-code="'+esc(code)+'"'+(cur && !current && !near ? ' opacity="0.32"' : '')+'><title>'+esc(title+"（"+deg[code]+" 对关系）")+'</title>'
+          + '<rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" rx="8" fill="'+fill+'" stroke="'+ink+'" stroke-width="'+(current ? 4 : near ? 3.5 : 2.5)+'"/>'
+          + (isFn ? '<text x="'+center+'" y="'+(top+CF*0.9)+'" text-anchor="middle" fill="'+(current ? "#DEE3FF" : ink)+'" font-size="'+CF+'">'+esc(code)+'</text>' : "")
+          + rows.map(function(line,j){ return '<text x="'+center+'" y="'+(top+(isFn ? codeH : 0)+FS*0.93+j*lineH)+'" text-anchor="middle" fill="'+(current ? "#FFFFFF" : isFn ? "#142C50" : "#175034")+'" font-size="'+FS+'" font-weight="600">'+esc(line)+'</text>'; }).join("")+'</g>');
       });
 
-      /* ---- 11. 交叉跨越：横向在上；交点处竖线断开、横线做小拱桥 ---- */
+      /* 横线跨越，竖线保持连续。 */
       var crossMarks = [];
       for (var ca = 0; ca < E.length; ca++){
         var pA = paths[E[ca].i];
@@ -1231,43 +1465,42 @@
               var vy0 = Math.min(vseg[0].y, vseg[1].y), vy1 = Math.max(vseg[0].y, vseg[1].y);
               var cx0 = vseg[0].x, cy0 = hseg[0].y;
               if (cx0 > hx0 + 0.5 && cx0 < hx1 - 0.5 && cy0 > vy0 + 0.5 && cy0 < vy1 - 0.5){
-                var hHi = !sysMode && (hE.from === cur || hE.to === cur);
-                var hcol, hw, hop;
-                if (sysMode){ hcol = "#6B7FA3"; hw = 1.1; hop = ""; }
-                else if (hHi){ hcol = hE.from === cur ? "#B01E8A" : "#0B8A47"; hw = 1.3; hop = ""; }
-                else { hcol = "#B6C0D2"; hw = 0.9; hop = ' opacity="0.26"'; }
-                var rr = 4.0, pts = [];
+                var hPaint = paints[hE.i];
+                var rr = 2.5, pts = [];
                 for (var kk = 0; kk <= 6; kk++){ var aa = Math.PI * (1 - kk / 6); pts.push((cx0 + rr * Math.cos(aa)).toFixed(1) + "," + (cy0 - rr * Math.sin(aa)).toFixed(1)); }
                 // 被跨越的竖线不断：白底圆盖掉横线后，按原样式把这一小段竖线补回（再画横线拱桥）
                 var vE = Ah ? E[cb] : E[ca];
-                var vHi = !sysMode && (vE.from === cur || vE.to === cur);
-                var vcol, vw, vop;
-                if (sysMode){ vcol = "#6B7FA3"; vw = 1.1; vop = ""; }
-                else if (vHi){ vcol = vE.from === cur ? "#B01E8A" : "#0B8A47"; vw = 1.3; vop = ""; }
-                else { vcol = "#B6C0D2"; vw = 0.9; vop = ' opacity="0.26"'; }
-                crossMarks.push('<g class="cross-hop"><circle cx="' + cx0.toFixed(1) + '" cy="' + cy0.toFixed(1) + '" r="' + (rr + 0.4) + '" fill="#FBF9F3"/><line x1="' + cx0.toFixed(1) + '" y1="' + (cy0 - rr - 0.8).toFixed(1) + '" x2="' + cx0.toFixed(1) + '" y2="' + (cy0 + rr + 0.8).toFixed(1) + '" stroke="' + vcol + '" stroke-width="' + vw + '"' + vop + ' stroke-linecap="butt"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + hcol + '" stroke-width="' + hw + '"' + hop + ' stroke-linecap="round" stroke-linejoin="round"/></g>');
+                var vPaint = paints[vE.i];
+                crossMarks.push('<g class="cross-hop"' +  ' data-h="'+hE.i+'" data-v="'+vE.i+'"'  + '><circle cx="' + cx0.toFixed(1) + '" cy="' + cy0.toFixed(1) + '" r="' + (rr + 0.4) + '" fill="#FBF9F3"/><line x1="' + cx0.toFixed(1) + '" y1="' + (cy0 - rr - 0.8).toFixed(1) + '" x2="' + cx0.toFixed(1) + '" y2="' + (cy0 + rr + 0.8).toFixed(1) + '" stroke="' + vPaint.stroke + '" stroke-width="' + vPaint.width + '" stroke-linecap="butt"/><polyline points="' + pts.join(" ") + '" fill="none" stroke="' + hPaint.stroke + '" stroke-width="' + hPaint.width + '" stroke-linecap="round" stroke-linejoin="round"/></g>');
               }
             }
           }
         }
       }
 
-      var sub = "全系统 · " + fns.length + " 个二级功能 · " + parties.length + " 个相关方 · " + Object.keys(edges).length + " 对关系（" + totalF + " 条 FICD）｜按一级功能分列 · 正交走线 · 当前功能高亮";
-      var curP = rect[cur];
-      var fpx = curP ? curP.x + curP.w / 2 : TW / 2, fpy = curP ? curP.y + curP.h / 2 : TH / 2;
-      var svg = '<svg viewBox="0 0 ' + TW + ' ' + TH + '" data-fit="window" style="display:block;width:' + TW + 'px;max-width:none;height:auto;margin:0">' + dimPaths.join("") + sysPaths.join("") + blocks.join("") + hiPaths.join("") + crossMarks.join("") + labels.join("") + '</svg>';
+      var svg = '<svg viewBox="0 0 '+TW+' '+TH+'" data-fit="window" data-focus="'+esc(cur || "")+'" style="display:block;width:100%;height:auto;margin:auto">'
+        + edgePaths.join("") + blocks.join("") + crossMarks.join("") + '</svg>';
       if (sysMode) return '<div class="archsec sys-arch" data-sys="1">' + svg + '</div>';
-      return '<div class="d-sec ro archsec">' + archHead(sub)
-        + '<div class="arch-wrap" title="点击放大查看" data-fx="' + fpx.toFixed(1) + '" data-fy="' + fpy.toFixed(1) + '" style="max-height:520px;overflow:auto">' + svg + '</div>'
-        + '<div class="arch-legend"><span><i class="arch-sw" style="background:#42469A;border:1px solid #1E2366"></i>当前功能</span><span><i class="arch-sw" style="background:#B6BAE8;border:1px solid #3F4494"></i>相关功能</span><span><i class="arch-sw" style="background:#E9F1FC;border:1px solid #2E5A96"></i>其他功能（低亮）</span><span><i class="arch-sw" style="background:#D6EDDD;border:1px solid #3C8F5A"></i>相关方</span>'
-        + '<span style="color:#0B6B3A">——▶ 流入/接收</span><span style="color:#8C1268">——▶ 发出</span>'
-        + '<span>按一级功能分列（同组相邻）· 连线全部横平竖直的正交折线，不穿块、不重合 · 块高随连接数 · 交叉处横线跨竖线（小拱桥）· 线上 ⓘ 标记：鼠标移上连线显示 FICD 编号与名称 · 可拖拽平移，点空白处放大看全图 · 已自动滚到当前功能</span></div>'
-        + '</div>';
+      return '<div class="d-sec ro archsec">' + archHead(n)
+        + '<div class="arch-wrap" style="overflow:auto">' + svg + '</div>'
+        + '<div class="arch-legend">'
+        + (cur ? '<span><i class="arch-sw" style="background:#42469A"></i>当前功能</span><span><i class="arch-sw" style="background:#B6BAE8"></i>相关功能</span><span><i class="arch-sw" style="background:#D6EDDD"></i>相关方</span>'
+          + '<span style="color:#087340">接收</span><span style="color:#B01E8A">发出</span>' : '')
+        + '<span>点击连线查看 FICD · 点击空白放大</span></div></div>';
     }
 
-    function archHead(sub){
-      var tabs = '<span class="arch-tabs"><span class="arch-tab' + (archView === "single" ? " on" : "") + '" data-v="single">单功能</span><span class="arch-tab' + (archView === "global" ? " on" : "") + '" data-v="global">总图</span></span>';
-      return '<h5><span class="sec-t">功能架构图（FICD）</span>' + tabs + '<span class="arch-zoom" role="button" title="点开放大查看">⤢ 放大</span></h5>';
+    function archTabs(n){
+      var hasSingle = (n.ficdOutIds || []).concat(n.ficdInIds || []).some(function(id){ return !!REF.ficd[id]; });
+      function tab(view,label){
+        var active = view === archView;
+        var disabled = view === "single" && !hasSingle;
+        return '<button type="button" class="arch-tab'+(active ? ' on' : '')+'" data-v="'+view+'" aria-pressed="'+active+'"'
+          + (disabled ? ' disabled title="当前功能暂无收发接口"' : '')+'>'+label+'</button>';
+      }
+      return '<span class="arch-tabs" role="group" aria-label="功能架构视图">'+tab("single","单功能")+tab("global","总图")+'</span>';
+    }
+    function archHead(n){
+      return '<h5><span class="sec-t">功能架构图（FICD）</span>' + archTabs(n) + '<span class="arch-zoom" role="button" title="点开放大查看">⤢ 放大</span></h5>';
     }
 
     function archBlock(n){
@@ -1324,17 +1557,27 @@
         return out;
       }
 
-      var PAD = 4, LW = 126, CW = 146, RW = 126, GAP = 128;
-      var xL = PAD, xC = xL + LW + GAP, xR = xC + CW + GAP;
-      var W = xR + RW + PAD;
-      var MAXAG = 10, ARROW_GAP = 34;
-
+      // 按实际出现的列居中，空侧不占位，外框留出相同边距。
+      var PAD = 8, HALO = 3, LW = 126, CW = 146, RW = 126, GAP = 128;
+      // 仅差一个字就能放下的标题略微加宽，避免尾字另起一行。
+      var titleWidth = Math.ceil(measurePx(n.name || "",12.5)) + 26;
+      if (titleWidth > CW && titleWidth <= CW + 14) CW = titleWidth;
+      var xL = PAD, xC = PAD + (left.length ? LW + GAP : HALO), xR = xC + CW + GAP;
+      var W = (right.length ? xR + RW : xC + CW + HALO) + PAD;
+      // 每个对端按接口记录逐条排线。多行名称占用额外网格，保持左右端口错开。
+      var GRID = 34, FONT = 10, LINE_HEIGHT = 12;
       left.concat(right).forEach(function(g){
-        g.agg = g.items.length > MAXAG;
-        g.arrows = g.agg ? 1 : g.items.length;
+        var offset = 0;
+        g.ports = g.items.map(function(item, i){
+          var lines = splitLabel(label(item), 10);
+          var steps = Math.ceil((lines.length * LINE_HEIGHT + 8) / GRID);
+          offset += (i ? steps : steps - 1) * GRID;
+          return { item: item, lines: lines, offset: offset };
+        });
+        g.span = offset;
         g.nmLines = g.isFn ? wrapPx(g.name.replace(/^\S+\s+/, ""), LW - 16, 11.5) : [];
         var th = g.isFn ? (30 + Math.max(0, g.nmLines.length - 1) * 13 + 8) : 28;
-        g.h = g.arrows > 1 ? Math.max(th, (g.arrows - 1) * ARROW_GAP + 42) : th;
+        g.h = g.span ? Math.max(th, g.span + 42) : th;
       });
 
       var lh = 0, rh = 0;
@@ -1342,53 +1585,37 @@
       right.forEach(function(g, i){ rh += g.h + (i ? 10 : 0); });
       var cLines = wrapPx(n.name, CW - 24, 12.5);
       var cH0 = 38 + (cLines.length - 1) * 16;
-      var nL = 0, nR = 0;
-      left.forEach(function(g){ nL += g.arrows; });
-      right.forEach(function(g){ nR += g.arrows; });
       var H = Math.max(lh, rh) + 10;
       var ly0 = (H - lh) / 2, ry0 = (H - rh) / 2;
       var yy = ly0; left.forEach(function(g){ g.y = yy; yy += g.h + 10; });
       yy = ry0; right.forEach(function(g){ g.y = yy; yy += g.h + 10; });
 
-      // 每条箭头在块上的 y（by）；中心块覆盖所有 by，连线水平直连 → 不拐弯、不交叉
-      var lArr = [], rArr = [];
-      left.forEach(function(g){
-        for (var i = 0; i < g.arrows; i++) lArr.push({ g: g, i: i, by: g.y + g.h / 2 + (i - (g.arrows - 1) / 2) * ARROW_GAP });
-      });
-      right.forEach(function(g){
-        for (var i = 0; i < g.arrows; i++) rArr.push({ g: g, i: i, by: g.y + g.h / 2 + (i - (g.arrows - 1) / 2) * ARROW_GAP });
-      });
-      // 左右线分“行”：左侧箭头落 34 的偶数倍行、右侧落奇数倍行 → 两侧任意两线至少差 17px，不会同高对穿
-      var GRID = 34;
-      function snapColumn(arr, rightSide){
-        var prevBottom = -1e9;
-        arr.forEach(function(g){
-          var odd = g.arrows % 2 === 1;
-          var residue = rightSide ? (odd ? 17 : 0) : (odd ? 0 : 17);
-          var c = g.y + g.h / 2;
-          var nc = residue + GRID * Math.round((c - residue) / GRID);
-          var ny = nc - g.h / 2;
-          while (ny < prevBottom + 8){ nc += GRID; ny = nc - g.h / 2; }
-          g.y = ny; prevBottom = ny + g.h;
+      function placePorts(groups, phase){
+        var arrows = [], prevBottom = -Infinity;
+        groups.forEach(function(g){
+          var inset = (g.h - g.span) / 2;
+          var first = phase + GRID * Math.round((g.y + inset - phase) / GRID);
+          while (first - inset < prevBottom + 8) first += GRID;
+          g.y = first - inset;
+          prevBottom = g.y + g.h;
+          g.ports.forEach(function(port){
+            arrows.push({ g: g, item: port.item, lines: port.lines, by: first + port.offset });
+          });
         });
+        return arrows;
       }
-      snapColumn(left, false);
-      snapColumn(right, true);
-      lArr.forEach(function(a){ a.by = a.g.y + a.g.h / 2 + (a.i - (a.g.arrows - 1) / 2) * ARROW_GAP; });
-      rArr.forEach(function(a){ a.by = a.g.y + a.g.h / 2 + (a.i - (a.g.arrows - 1) / 2) * ARROW_GAP; });
+      var lArr = placePorts(left, 0), rArr = placePorts(right, GRID / 2);
 
-      // 顶部归一 + 重新算总高（右列移位后仍在画布内）
-      var topY = 1e9, botY = -1e9;
-      left.concat(right).forEach(function(g){ if (g.y < topY) topY = g.y; if (g.y + g.h > botY) botY = g.y + g.h; });
-      var ddy = 8 - topY;
-      left.concat(right).forEach(function(g){ g.y += ddy; });
-      lArr.concat(rArr).forEach(function(a){ a.by += ddy; });
-      H = (botY - topY) + 16;
+      // 先让本功能对齐首末端口的中点，再按整幅图的上下边界确定画布。
       var amin = Infinity, amax = -Infinity;
-      lArr.concat(rArr).forEach(function(a){ if (a.by < amin) amin = a.by; if (a.by > amax) amax = a.by; });
+      lArr.concat(rArr).forEach(function(a){ amin = Math.min(amin,a.by); amax = Math.max(amax,a.by); });
       var cH = Math.max(cH0 + 16, amax - amin + 28);
-      var cY = Math.max(2, (amin + amax) / 2 - cH / 2);
-      if (cY + cH > H - 2) H = cY + cH + 2;
+      var cY = (amin + amax - cH) / 2;
+      var topY = cY - HALO, botY = cY + cH + HALO;
+      left.concat(right).forEach(function(g){
+        topY = Math.min(topY,g.y);
+        botY = Math.max(botY,g.y+g.h);
+      });
 
       function rpath(pts){
         var r = 6, d = "M " + pts[0].x.toFixed(1) + " " + pts[0].y.toFixed(1);
@@ -1408,7 +1635,6 @@
       var edges = [], labels = [], blocks = [];
       var COL_IN = "#0B8A47", COL_OUT = "#B01E8A";
       var TXT_IN = "#0B6B3A", TXT_OUT = "#8C1268";
-      var FONT = 10, LABEL_MAX = 112;
 
       function emitArrow(a, dir){
         var g = a.g, isIn = dir === "in";
@@ -1418,28 +1644,21 @@
         var pts = [{ x: x1, y: a.by }, { x: tipx - 1, y: a.by }];
         var tipY = a.by;
         var tip = '<polygon points="' + tipx + ',' + tipY.toFixed(1) + ' ' + (tipx - 7) + ',' + (tipY - 3.3).toFixed(1) + ' ' + (tipx - 7) + ',' + (tipY + 3.3).toFixed(1) + '" fill="' + col + '"/>';
-        var tipList = g.agg
-          ? g.items.map(function(it){ return (it.code || "") + " " + label(it); })
-          : [(g.items[a.i] && g.items[a.i].code ? g.items[a.i].code + " " : "") + (g.items[a.i] ? label(g.items[a.i]) : "")];
-        var fitems = g.agg ? g.items : (g.items[a.i] ? [g.items[a.i]] : []);
-        var fdataS = fitems.map(function(it){ return (it.code || "") + "|" + (it.data || label(it) || ""); }).join("\n");
+        var code = a.item.code || "", name = label(a.item);
+        var fdataS = code + "|" + name;
         var sfrom = isIn ? g.name : (n.code + " " + n.name);
         var sto = isIn ? (n.code + " " + n.name) : g.name;
-        edges.push('<g class="arch-edge" data-from="' + esc(sfrom) + '" data-to="' + esc(sto) + '" data-ficd="' + esc(fdataS) + '" data-dir="' + (isIn ? "in" : "out") + '"><title>' + esc((isIn ? "接收：" : "发出：") + g.name + "\n" + tipList.join("\n")) + '</title>'
+        edges.push('<g class="arch-edge" data-from="' + esc(sfrom) + '" data-to="' + esc(sto) + '" data-ficd="' + esc(fdataS) + '" data-dir="' + (isIn ? "in" : "out") + '"><title>' + esc((isIn ? "接收：" : "发出：") + g.name + "\n" + (code ? code + " " : "") + name) + '</title>'
           + '<path d="' + rpath(isIn ? pts : pts) + '" fill="none" stroke="' + col + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' + tip + '</g>');
 
         // 标签：画在水平连线上方、间隙正中（居中）
         var lx = isIn ? (x1 + xC) / 2 : (xC + CW + xR) / 2;
-        var lines;
-        if (g.agg){
-          lines = [(g.items.length + " 条 FICD")];
-        } else {
-          lines = splitLabel(label(g.items[a.i]) || "", 10);
-        }
+        var lines = a.lines;
         var ly0 = a.by - 5;
+        topY = Math.min(topY, ly0 - (lines.length-1)*LINE_HEIGHT - FONT);
         labels.push('<g class="arch-label">'
           + lines.map(function(ln, k){
-              return '<text x="' + lx + '" y="' + (ly0 - (lines.length - 1 - k) * 12) + '" font-size="' + FONT + '" fill="' + txtcol + '" text-anchor="middle">' + esc(ln) + '</text>';
+              return '<text x="' + lx + '" y="' + (ly0 - (lines.length - 1 - k) * LINE_HEIGHT) + '" font-size="' + FONT + '" fill="' + txtcol + '" text-anchor="middle">' + esc(ln) + '</text>';
             }).join("") + '</g>');
       }
       lArr.forEach(function(a){ emitArrow(a, "in"); });
@@ -1475,22 +1694,14 @@
         + cLines.map(function(ln, i){ return '<text x="' + (xC + 12) + '" y="' + (cTop + 30 + i * 16) + '" font-size="12.5" font-weight="700" fill="#FFFFFF">' + esc(ln) + '</text>'; }).join("")
         + '</g>');
 
-      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;max-width:' + W + 'px;margin:0 auto">' + edges.join("") + blocks.join("") + labels.join("") + '</svg>';
-      var sub = '基于 A11 FICD · ' + (ins.length + outs.length) + ' 条（发出 ' + outs.length + ' · 接收 ' + ins.length + '）';
-      return '<div class="d-sec ro archsec">' + archHead(sub)
+      H = botY - topY + 2*PAD;
+      var svg = '<svg viewBox="0 ' + (topY-PAD) + ' ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;max-width:' + W + 'px;margin:0 auto">' + edges.join("") + blocks.join("") + labels.join("") + '</svg>';
+      return '<div class="d-sec ro archsec">' + archHead(n)
         + '<div class="arch-wrap" title="点击放大查看">' + svg + '</div>'
         + '<div class="arch-legend"><span><i class="arch-sw cur"></i>本功能</span><span><i class="arch-sw func"></i>其他功能</span><span><i class="arch-sw party"></i>相关方（外部）</span>'
         + '<span style="color:#0B6B3A">——▶ 接收（上游 → 本功能）</span><span style="color:#8C1268">——▶ 发出（本功能 → 下游）</span>'
         + '<span>线上文字 = FICD 承载数据（悬停看编号）</span></div>'
         + '</div>';
-    }
-
-    function bindLabelHover(root){
-      root.querySelectorAll(".arch-label text, text.lbl").forEach(function(t){
-        t.style.cursor = "default";
-        t.addEventListener("mouseenter", function(){ t.classList.add("lbl-hover"); });
-        t.addEventListener("mouseleave", function(){ t.classList.remove("lbl-hover"); });
-      });
     }
 
     function enablePan(el){
@@ -1519,9 +1730,26 @@
       if (!tipEl){ tipEl = document.createElement("div"); tipEl.id = "archEdgeTip"; document.body.appendChild(tipEl); }
       if (!window.__archTipDeleg){
         window.__archTipDeleg = true;
-        var curG = null;
-        function hideTip(){ curG = null; var t = document.getElementById("archEdgeTip"); if (t) t.style.display = "none"; }
-        function placeTip(ev){ var x = ev.clientX + 14, y = ev.clientY + 14; if (x + 420 > window.innerWidth) x = ev.clientX - 420; if (y + 140 > window.innerHeight) y = ev.clientY - 140; var t = document.getElementById("archEdgeTip"); if (t){ t.style.left = x + "px"; t.style.top = y + "px"; } }
+        // 浮层可能比放大窗口更早插入 DOM，显式置顶；移动时只更新合成层位置。
+        tipEl.style.cssText = "display:none;position:fixed;z-index:100005;pointer-events:none;left:0;top:0;width:max-content;max-width:min(460px,calc(100vw - 16px));box-sizing:border-box;overflow-wrap:anywhere;white-space:normal;will-change:transform";
+        var curG = null, pending = 0, frame = 0, width = 0, height = 0, px = 0, py = 0;
+        function hideTip(){
+          clearTimeout(pending); pending = 0;
+          if (frame) cancelAnimationFrame(frame);
+          frame = 0; curG = null; tipEl.style.display = "none";
+        }
+        tipEl.dismiss = hideTip;
+        function placeTip(ev){
+          px = ev.clientX; py = ev.clientY;
+          if (frame) return;
+          frame = requestAnimationFrame(function(){
+            frame = 0;
+            if (!curG || !curG.isConnected){ hideTip(); return; }
+            var x = px+14+width <= innerWidth-6 ? px+14 : px-width-14;
+            var y = py+14+height <= innerHeight-6 ? py+14 : py-height-14;
+            tipEl.style.transform = "translate3d("+Math.max(6,x)+"px,"+Math.max(6,y)+"px,0)";
+          });
+        }
         function showTip(g, ev){
           var t = document.getElementById("archEdgeTip"); if (!t) return;
           var frm = g.getAttribute("data-from") || "", to = g.getAttribute("data-to") || "";
@@ -1531,22 +1759,37 @@
           t.innerHTML = '<div class="t">' + tag + esc(frm) + ' → ' + esc(to) + '</div>' + lines.map(function(x){ var q = x.split("|"); return '<div><span class="c">' + esc(q[0] || "") + '</span> ' + esc(q.slice(1).join("|")) + '</div>'; }).join("");
           t.className = dir === "in" ? "in" : dir === "out" ? "out" : "";
           t.style.display = "block";
+          width = t.offsetWidth; height = t.offsetHeight;
           placeTip(ev);
         }
         // 文档级 mousemove 委托：每次移动都按当前所在元素重判，避免 mouseenter 不再触发导致弹不出
         document.addEventListener("mousemove", function(ev){
           var tg = ev.target;
           var g = tg && tg.closest ? tg.closest(".arch-edge") : null;
+          if (g && g.dataset.noHover) g = null;
           var out = ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight;
-          if (!g || out){ if (curG || (document.getElementById("archEdgeTip") || {}).style.display === "block") hideTip(); return; }
-          if (g !== curG || document.getElementById("archEdgeTip").style.display !== "block"){ curG = g; showTip(g, ev); } else placeTip(ev);
+          if (!g || out || g.ownerSVGElement.dataset.pinned || ev.buttons){
+            if (curG) hideTip();
+            return;
+          }
+          px = ev.clientX; py = ev.clientY;
+          if (g === curG){ if (!pending) placeTip(ev); return; }
+          hideTip();
+          curG = g;
+          // 快速扫过密集线束时不连续弹窗。停留后按最新指针位置显示。
+          pending = setTimeout(function(){
+            pending = 0;
+            if (curG !== g || !g.isConnected || g.ownerSVGElement.dataset.pinned) return;
+            showTip(g,{clientX:px,clientY:py});
+          },65);
         });
+        document.addEventListener("mousedown", hideTip);
         document.addEventListener("mouseleave", hideTip);
         document.documentElement.addEventListener("mouseleave", hideTip);
         window.addEventListener("blur", hideTip);
         document.addEventListener("mouseout", function(ev){ if (!ev.relatedTarget) hideTip(); });
       }
-      root.querySelectorAll(".arch-edge").forEach(function(g){ g.style.cursor = "pointer"; });
+      root.querySelectorAll(".arch-edge:not([data-no-hover])").forEach(function(g){ g.style.cursor = "pointer"; });
     }
 
     function enableCtrlWheelZoom(el){
@@ -1556,8 +1799,8 @@
         ev.preventDefault();
         var vb = (svg.getAttribute("viewBox") || "0 0 662 400").split(/\s+/).map(Number);
         var W = vb[2] || 662, H = vb[3] || 400;
-        var cur = parseFloat(el.getAttribute("data-zoom") || "1") || 1;
-        var nz = Math.max(0.3, Math.min(4, cur * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        var cur = svg.clientWidth / W || 1;
+        var nz = Math.max(0.01, Math.min(4, cur * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
         var r = el.getBoundingClientRect();
         var px = (ev.clientX - r.left + el.scrollLeft) / (W * cur), py = (ev.clientY - r.top + el.scrollTop) / (H * cur);
         el.setAttribute("data-zoom", nz);
@@ -1569,18 +1812,139 @@
       }, { passive: false });
     }
 
+    // 跨线桥与原线同步着色，避免高亮时用直线盖住桥。
+    function bindSystemFocus(svg, detail){
+      if (!svg || !svg.querySelector(".arch-edge[data-edge]")) return;
+      var edges = Array.from(svg.querySelectorAll(".arch-edge")).sort(function(a,b){ return a.dataset.edge-b.dataset.edge; });
+      var nodes = Array.from(svg.querySelectorAll(".arch-node"));
+      var marks = edges.map(function(){ return []; });
+      svg.querySelectorAll(".cross-hop").forEach(function(g){
+        g.style.pointerEvents = "none";
+        marks[g.dataset.h].push(g.querySelector("polyline"));
+        marks[g.dataset.v].push(g.querySelector("line"));
+      });
+      function focus(code){
+        if (selected != null) return;
+        var active = code != null, related = new Set([code]);
+        edges.forEach(function(g,i){
+          var a = g.dataset.from, b = g.dataset.to;
+          var color = a === code ? "#B01E8A" : b === code ? "#087340" : "";
+          if (color){ related.add(a); related.add(b); }
+          var stroke = color || (active ? "#CBD1DC" : "");
+          var path = g.querySelector("path");
+          path.style.stroke = stroke;
+          path.style.strokeWidth = color ? "3.4" : "";
+          g.querySelector("polygon").style.fill = stroke;
+          marks[i].forEach(function(m){
+            m.style.stroke = stroke;
+            m.style.strokeWidth = color ? "3.4" : "";
+          });
+        });
+        nodes.forEach(function(n){
+          n.style.opacity = !active || related.has(n.dataset.code) ? "" : "0.42";
+          n.querySelector("rect").style.strokeWidth = n.dataset.code === code ? "5" : "";
+        });
+      }
+      if (!detail) nodes.forEach(function(n){
+        n.onmouseenter = function(){ focus(n.dataset.code); };
+        n.onmouseleave = function(){ focus(null); };
+      });
+      // 按原始边号处理悬停与锁定，移开时恢复当前视角的颜色。
+      var red = "#E11D2E";
+      function trace(i,on){
+        var g = edges[i], color = on ? red : "";
+        var width = on ? "4" : "";
+        [g.querySelector("path")].concat(marks[i]).forEach(function(part){
+          part.style.stroke = color;
+          part.style.strokeWidth = width || (g.dataset.noHover ? part.getAttribute("stroke-width") : "");
+          part.style.opacity = on ? "1" : "";
+        });
+        g.querySelector("polygon").style.fill = color;
+      }
+      var selected = null, panel = null;
+      var host = svg.closest(".arch-zoom-box,.archsec") || svg.parentElement;
+      function clearSelection(){
+        if (selected != null) trace(selected,false);
+        selected = null;
+        delete svg.dataset.pinned;
+        if (panel) panel.remove();
+        panel = null;
+      }
+      svg.clearSelection = clearSelection;
+      svg.addEventListener("click",function(ev){
+        if (selected == null || ev.target.closest(".arch-node")) return;
+        ev.stopPropagation();
+        clearSelection();
+      });
+      function bind(el,i){
+        el.style.cursor = "pointer";
+        if (detail && !edges[i].dataset.dir){
+          // 无关线不响应悬停，保留明确点击选中能力。
+          el.dataset.noHover = "1";
+          el.style.cursor = "inherit";
+          el.querySelector("path").style.strokeWidth = el.querySelector("path").getAttribute("stroke-width");
+        } else {
+          el.onmouseenter = function(){ if (selected == null) trace(i,true); };
+          el.onmouseleave = function(){ if (selected == null) trace(i,false); };
+        }
+        el.onclick = function(ev){
+          ev.stopPropagation();
+          var wrap = svg.closest(".arch-wrap,.arch-zoom-body");
+          if (wrap && wrap.__drag){ wrap.__drag=false; return; }
+          var same = selected === i;
+          clearSelection();
+          if (same) return;
+          selected = i;
+          svg.dataset.pinned = "1";
+          trace(i,true);
+          var tip = document.getElementById("archEdgeTip");
+          if (tip && tip.dismiss) tip.dismiss();
+          var d = edges[i].dataset;
+          panel = document.createElement("div");
+          panel.className = "ficd-selection";
+          panel.style.cssText = "position:fixed;z-index:100001;bottom:7vh;"+(ev.clientX>innerWidth/2?"left":"right")+":5vw;width:min(380px,75vw);max-height:36vh;overflow:auto;background:white;color:#172944;border:1px solid #ccd4e4;border-top:3px solid #E11D2E;border-radius:8px;padding:14px;box-shadow:0 4px 22px #17294426;font:14px/1.7 Microsoft YaHei,sans-serif;overflow-wrap:anywhere;white-space:normal;user-select:text";
+          var close = document.createElement("button");
+          close.textContent = "取消选中";
+          close.style.cssText = "float:right;cursor:pointer";
+          close.onclick = clearSelection;
+          panel.appendChild(close);
+          var title = document.createElement("strong");
+          title.textContent = d.from+" → "+d.to;
+          panel.appendChild(title);
+          (d.ficd || "").split("\n").forEach(function(item){
+            var row = document.createElement("div");
+            row.style.cssText = "margin-top:8px;padding-top:6px;border-top:1px solid #e3e8ef";
+            row.textContent = item.replace("|","  ") || "暂无 FICD 信息";
+            panel.appendChild(row);
+          });
+          panel.onclick = function(e){ e.stopPropagation(); };
+          host.appendChild(panel);
+        };
+      }
+      edges.forEach(function(g,i){
+        if (!g.querySelector(".edge-hit")){
+          var hit = g.querySelector("path").cloneNode(false);
+          hit.setAttribute("class","edge-hit");
+          hit.setAttribute("stroke","transparent"); hit.style.strokeWidth = "6";
+          hit.setAttribute("pointer-events","stroke"); g.appendChild(hit);
+        }
+        bind(g,i);
+      });
+    }
+
     function openSysArch(){
       var old = document.getElementById("sysArchMask");
       if (old && old.parentNode) old.parentNode.removeChild(old);
       var host = document.createElement("div");
-      host.innerHTML = globalArchBlock({ code: "__SYS__", name: "全系统" }, true);
+      var model = {code:"__SYS__"};
+      host.innerHTML = globalArchBlock(model, true);
       var srcSvg = host.querySelector("svg"); if (!srcSvg) return;
       var vb = (srcSvg.getAttribute("viewBox") || "0 0 1000 800").split(/\s+/).map(Number);
       var W = vb[2] || 1000, H = vb[3] || 800;
       var mask = document.createElement("div");
       mask.id = "sysArchMask"; mask.className = "arch-zoom-mask";
       mask.innerHTML = '<div class="arch-zoom-box">'
-        + '<div class="arch-zoom-head"><b>功能架构总图</b><span class="arch-zoom-tip">全系统 · 所有功能与相关方正常显示 · 鼠标移上连线显示 FICD 编号与名称 · Ctrl+滚轮缩放</span>'
+        + '<div class="arch-zoom-head"><b>功能架构总图</b><span class="arch-zoom-tip">悬停功能块看收发（绿入、紫出） · 点击连线锁定 FICD · 拱桥表示跨越</span>'
         + '<span class="arch-zoom-ctl"><button type="button" data-z="out" title="缩小">−</button><span class="arch-zoom-pct"></span><button type="button" data-z="in" title="放大">＋</button><button type="button" data-z="fitwin">适应窗口</button><button type="button" data-z="fit">适应宽度</button><button type="button" data-z="close">关闭</button></span></div>'
         + '<div class="arch-zoom-body"></div></div>';
       document.body.appendChild(mask);
@@ -1589,17 +1953,22 @@
       var svg = srcSvg.cloneNode(true); svg.removeAttribute("style"); svg.style.display = "block"; svg.style.maxWidth = "none"; stage.appendChild(svg);
       enablePan(body);
       bindEdgeTips(svg);
+      bindSystemFocus(svg);
       var zoom = 1;
       function apply(){ svg.style.width = Math.round(W * zoom) + "px"; svg.style.height = Math.round(H * zoom) + "px"; mask.querySelector(".arch-zoom-pct").textContent = Math.round(zoom * 100) + "%"; }
-      function fitW(){ zoom = Math.max(0.2, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
-      function fitWin(){ var zw = (body.clientWidth - 32) / W, zh = (body.clientHeight - 32) / H; zoom = Math.max(0.2, Math.min(3, Math.min(zw, zh))); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
-      function close(){ document.removeEventListener("keydown", onKey); if (mask.parentNode) mask.parentNode.removeChild(mask); }
+      function fitW(){ zoom = Math.max(0.01, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
+      function fitWin(){ var zw = (body.clientWidth - 32) / W, zh = (body.clientHeight - 32) / H; zoom = Math.max(0.01, Math.min(3, Math.min(zw, zh))); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
+      function close(){
+        var tip = document.getElementById("archEdgeTip"); if (tip && tip.dismiss) tip.dismiss();
+        document.removeEventListener("keydown", onKey);
+        if (mask.parentNode) mask.parentNode.removeChild(mask);
+      }
       function onKey(ev){ if (ev.key === "Escape") close(); }
       mask.querySelectorAll("button[data-z]").forEach(function(btn){ btn.onclick = function(){
         var z = btn.getAttribute("data-z");
         if (z === "close") return close();
         if (z === "in") zoom = Math.min(4, zoom * 1.25);
-        else if (z === "out") zoom = Math.max(0.2, zoom / 1.25);
+        else if (z === "out") zoom = Math.max(0.01, zoom / 1.25);
         else if (z === "fit") return fitW();
         else if (z === "fitwin") return fitWin();
         apply();
@@ -1610,7 +1979,7 @@
         ev.preventDefault();
         var r = body.getBoundingClientRect();
         var px = (ev.clientX - r.left + body.scrollLeft) / (W * zoom), py = (ev.clientY - r.top + body.scrollTop) / (H * zoom);
-        zoom = Math.max(0.2, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        zoom = Math.max(0.01, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
         apply();
         body.scrollLeft = px * W * zoom - (ev.clientX - r.left);
         body.scrollTop = py * H * zoom - (ev.clientY - r.top);
@@ -1622,20 +1991,35 @@
       });
       document.addEventListener("keydown", onKey);
       fitWin();
-      if (zoom < 0.8){ zoom = Math.min(3, zoom * 1.18); apply(); }
+
+    }
+
+    function switchArchView(d,n,view){
+      var sec = d.querySelector(".archsec");
+      if (!sec || view === archView) return false;
+      var previous = archView;
+      archView = view;
+      var html = archBlock(n);
+      if (!html){ archView = previous; return false; }
+      var tip = document.getElementById("archEdgeTip");
+      if (tip && tip.dismiss) tip.dismiss();
+      sec.outerHTML = html;
+      bindArch(d,n);
+      return true;
     }
 
     function openArchZoom(n){
-      var src = document.querySelector(".archsec .arch-wrap svg");
+      var d = document.getElementById("detail");
+      var src = d.querySelector(".archsec .arch-wrap svg");
       if (!src) return;
       var old = document.getElementById("archZoomMask");
       if (old && old.parentNode) old.parentNode.removeChild(old);
-      var vb = (src.getAttribute("viewBox") || "0 0 662 400").split(/\s+/).map(Number);
-      var W = vb[2] || 662, H = vb[3] || 400;
+      var W,H,svg,minZoom,zoom;
+      var positions = {};
       var mask = document.createElement("div");
       mask.id = "archZoomMask"; mask.className = "arch-zoom-mask";
       mask.innerHTML = '<div class="arch-zoom-box">'
-        + '<div class="arch-zoom-head"><b>' + esc(n.code) + ' ' + esc(n.name) + '</b><span class="arch-zoom-tip">功能架构图（FICD）</span>'
+        + '<div class="arch-zoom-head"><b>' + esc(n.code) + ' ' + esc(n.name) + '</b>' + archTabs(n) + '<span class="arch-zoom-tip"></span>'
         + '<span class="arch-zoom-ctl"><button type="button" data-z="out" title="缩小">−</button><span class="arch-zoom-pct"></span><button type="button" data-z="in" title="放大">＋</button><button type="button" data-z="fitwin">适应窗口</button><button type="button" data-z="fit">适应宽度</button><button type="button" data-z="close">关闭</button></span></div>'
         + '<div class="arch-zoom-body"></div></div>';
       document.body.appendChild(mask);
@@ -1643,14 +2027,43 @@
       var stage = document.createElement("div");
       stage.className = "arch-zoom-stage";
       body.appendChild(stage);
-      var svg = src.cloneNode(true);
-      svg.removeAttribute("style");
-      svg.style.display = "block"; svg.style.maxWidth = "none";
-      stage.appendChild(svg);
-      bindLabelHover(svg);
       enablePan(body);
-      var zoom = 1;
-      var prefWidth = src.getAttribute("data-fit") === "width";
+      function loadView(){
+        if (src.clearSelection) src.clearSelection();
+        src.querySelectorAll(".arch-edge:hover").forEach(function(el){ if (el.onmouseleave) el.onmouseleave(); });
+        svg = src.cloneNode(true);
+        svg.removeAttribute("style");
+        svg.style.display = "block";
+        svg.style.maxWidth = "none";
+        stage.replaceChildren(svg);
+        W = svg.viewBox.baseVal.width;
+        H = svg.viewBox.baseVal.height;
+        minZoom = archView === "global" ? 0.01 : 0.2;
+        mask.querySelector(".arch-zoom-tip").textContent = archView === "global" ? "绿入、紫出 · 点击连线查看 FICD" : "功能架构图（FICD）";
+        mask.querySelectorAll(".arch-tab").forEach(function(tab){
+          var active = tab.dataset.v === archView;
+          tab.classList.toggle("on",active);
+          tab.setAttribute("aria-pressed",String(active));
+        });
+        if (archView === "global") bindSystemFocus(svg,!!svg.dataset.focus);
+        var saved = positions[archView];
+        if (saved){
+          zoom = saved.zoom;
+          apply();
+          body.scrollLeft = saved.left;
+          body.scrollTop = saved.top;
+        } else fitWin();
+      }
+      mask.querySelectorAll(".arch-tab").forEach(function(tab){
+        tab.onclick = function(){
+          if (tab.dataset.v === archView) return;
+          positions[archView] = {zoom:zoom,left:body.scrollLeft,top:body.scrollTop};
+          if (!switchArchView(d,n,tab.dataset.v)) return;
+          if (svg.clearSelection) svg.clearSelection();
+          src = d.querySelector(".archsec .arch-wrap svg");
+          loadView();
+        };
+      });
       function apply(){
         svg.style.width = Math.round(W * zoom) + "px";
         svg.style.height = Math.round(H * zoom) + "px";
@@ -1661,18 +2074,19 @@
         ev.preventDefault();
         var r = body.getBoundingClientRect();
         var px = (ev.clientX - r.left + body.scrollLeft) / (W * zoom), py = (ev.clientY - r.top + body.scrollTop) / (H * zoom);
-        zoom = Math.max(0.2, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        zoom = Math.max(minZoom, Math.min(4, zoom * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
         apply();
         body.scrollLeft = px * W * zoom - (ev.clientX - r.left);
         body.scrollTop = py * H * zoom - (ev.clientY - r.top);
       }, { passive: false });
-      function fitW(){ zoom = Math.max(0.2, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
+      function fitW(){ zoom = Math.max(minZoom, Math.min(3, (body.clientWidth - 32) / W)); apply(); body.scrollTop = 0; body.scrollLeft = 0; }
       function fitWin(){
         var zw = (body.clientWidth - 32) / W, zh = (body.clientHeight - 32) / H;
-        zoom = Math.max(0.2, Math.min(3, Math.min(zw, zh)));
+        zoom = Math.max(minZoom, Math.min(3, Math.min(zw, zh)));
         apply(); body.scrollTop = 0; body.scrollLeft = 0;
       }
       function close(){
+        var tip = document.getElementById("archEdgeTip"); if (tip && tip.dismiss) tip.dismiss();
         document.removeEventListener("keydown", onKey);
         if (mask.parentNode) mask.parentNode.removeChild(mask);
       }
@@ -1682,35 +2096,21 @@
           var z = btn.getAttribute("data-z");
           if (z === "close") return close();
           if (z === "in") zoom = Math.min(4, zoom * 1.25);
-          else if (z === "out") zoom = Math.max(0.2, zoom / 1.25);
+          else if (z === "out") zoom = Math.max(minZoom, zoom / 1.25);
           else if (z === "fit") return fitW();
           else if (z === "fitwin") return fitWin();
           apply();
         };
       });
       mask.onclick = function(ev){ if (ev.target === mask) close(); };
-      svg.querySelectorAll(".arch-node").forEach(function(el){
-        var code = el.getAttribute("data-code") || "";
-        var target = null;
-        list.forEach(function(x){ if (x.code === code) target = x; });
-        if (target){
-          el.style.cursor = "pointer";
-          el.onclick = function(ev){ ev.stopPropagation(); close(); pickNode(target.id); };
-        }
+      stage.addEventListener("click",function(ev){
+        var el = ev.target.closest(".arch-node");
+        if (!el) return;
+        var target = list.find(function(x){ return x.code === el.dataset.code; });
+        if (target){ ev.stopPropagation(); close(); pickNode(target.id); }
       });
       document.addEventListener("keydown", onKey);
-      if (prefWidth) fitW(); else {
-        var wrapEl = src.parentNode;
-        var fx0 = parseFloat(wrapEl.getAttribute("data-fx") || ""), fy0 = parseFloat(wrapEl.getAttribute("data-fy") || "");
-        fitWin();
-        if (isFinite(fx0) && isFinite(fy0)){
-          // 总图很大：点开后聚焦到当前功能（放大到约 62%，以当前块为中心）
-          zoom = Math.max(zoom, Math.min(1, 0.62));
-          apply();
-          body.scrollLeft = Math.max(0, fx0 * zoom - body.clientWidth / 2);
-          body.scrollTop = Math.max(0, fy0 * zoom - body.clientHeight / 2);
-        } else if (zoom < 0.8){ zoom = Math.min(3, zoom * 1.18); apply(); }
-      }
+      loadView();
     }
 
     function pickNode(id){
@@ -1745,30 +2145,20 @@
           openArchZoom(n);
         };
         if (archView === "global"){
+          var map = awrap.querySelector("svg");
+          bindSystemFocus(map,!!map.dataset.focus);
           awrap.classList.add("arch-global-wrap");
           enablePan(awrap);
-          var fx0 = parseFloat(awrap.getAttribute("data-fx") || ""), fy0 = parseFloat(awrap.getAttribute("data-fy") || "");
-          if (isFinite(fx0) && isFinite(fy0)){
-            awrap.scrollLeft = Math.max(0, fx0 - awrap.clientWidth / 2);
-            awrap.scrollTop = Math.max(0, fy0 - awrap.clientHeight / 2);
-          }
         }
       }
       if (awrap) enableCtrlWheelZoom(awrap);
       var az = d.querySelector(".archsec .arch-zoom");
       if (az) az.onclick = function(ev){ if (ev) ev.stopPropagation(); openArchZoom(n); };
-      bindLabelHover(d);
       bindEdgeTips(d);
       d.querySelectorAll(".arch-tab").forEach(function(tb){
         tb.onclick = function(ev){
           if (ev) ev.stopPropagation();
-          var v = tb.getAttribute("data-v") || "single";
-          if (v === archView) return;
-          archView = v;
-          var sec = d.querySelector(".archsec");
-          if (!sec) return;
-          sec.outerHTML = archBlock(n);
-          bindArch(d, n);
+          switchArchView(d,n,tb.dataset.v);
         };
       });
     }
@@ -1777,7 +2167,8 @@
       var n = nodes[id]; if (!n) return;
       var d = document.getElementById("detail");
       d.innerHTML =
-        '<div class="d-code">' + esc(n.code) + '</div>'         + '<div class="d-name">' + esc(n.name) + '</div>'
+        '<div class="fn-heading"><div><div class="d-code">' + esc(n.code) + '</div><div class="d-name">' + esc(n.name) + '</div></div>'
+        + commentLink(n,false) + '</div>'
         + '<div class="d-tags"><span class="bd">' + esc(n.level || "—") + '</span>'
         + (n.adjust ? '<span class="bd adj-' + (n.adjust === "修改" ? "m" : n.adjust === "新增" ? "a" : "n") + '">' + esc(n.adjust) + '</span>' : '')
         + (n.domains.length ? n.domains.map(function(x){ return '<span class="bd">' + esc(x) + '</span>'; }).join("") : '')
@@ -1791,6 +2182,7 @@
         + ((F.ifOut || F.ifIn) ? ifBlock("接口", n.ifAll, "无") : '')
         + (n.children.length ? sectionRO("下级功能（" + n.children.length + "）", ul(n.children.map(function(c){ return c.code + " " + c.name; }), "无")) : '');
 
+      bindComment(d.querySelector(".fn-comment"),n);
       d.querySelectorAll(".if-grp-h").forEach(function(h){
         h.onclick = function(){ h.parentNode.classList.toggle("closed"); };
       });
@@ -1834,18 +2226,18 @@
         + '</ul></div>';
     }
 
-    var onlyGap = false;
-    render("", false);
-    body.addEventListener("scroll", hideHover);
-    if (window.__hoverMoveHandler) document.removeEventListener("mousemove", window.__hoverMoveHandler);
-    window.__hoverMoveHandler = function(e){
-      if (!hoverShown) return;
-      var t = e.target;
-      if (t && t.closest && (t.closest(".tcard") || t.closest("#funcHover"))) return;
-      clearTimeout(hoverTimer);
-      hideHoverSoon();
-    };
-    document.addEventListener("mousemove", window.__hoverMoveHandler);
+    render("");
+    body.addEventListener("mousedown",hideHover);
+    if (window.__clearFuncHover){
+      window.__clearFuncHover();
+      side.removeEventListener("scroll",window.__clearFuncHover,true);
+      window.removeEventListener("blur",window.__clearFuncHover);
+      document.removeEventListener("mouseleave",window.__clearFuncHover);
+    }
+    window.__clearFuncHover = hideHover;
+    side.addEventListener("scroll",hideHover,true);
+    window.addEventListener("blur",hideHover);
+    document.addEventListener("mouseleave",hideHover);
     // UC 标签/标题点击：走记录视图
     if (window.__ucClickHandler) document.removeEventListener("click", window.__ucClickHandler, true);
     window.__ucClickHandler = function(e){
@@ -1854,7 +2246,7 @@
       if (hit){ e.stopPropagation(); e.preventDefault(); openUC(hit.getAttribute("data-uc")); }
     };
     document.addEventListener("click", window.__ucClickHandler, true);
-    document.getElementById("treeSearch").oninput = function(e){ render(e.target.value, onlyGap); };
+    document.getElementById("treeSearch").oninput = function(e){ render(e.target.value); };
     document.getElementById("expandAll").onclick = function(){
       body.querySelectorAll(".tchildren").forEach(function(k){ k.style.display = ""; });
       body.querySelectorAll(".tcar").forEach(function(c){ if (c.textContent !== "") c.textContent = "▾"; });
@@ -1862,10 +2254,6 @@
     document.getElementById("collapseAll").onclick = function(){
       body.querySelectorAll(".tchildren").forEach(function(k){ k.style.display = "none"; });
       body.querySelectorAll(".tcar").forEach(function(c){ if (c.textContent !== "") c.textContent = "▸"; });
-    };
-    document.getElementById("onlyGap").onclick = function(e){
-      onlyGap = !onlyGap; e.target.classList.toggle("on", onlyGap);
-      render(document.getElementById("treeSearch").value, onlyGap);
     };
     document.getElementById("gapList").onclick = showGapList;
     document.getElementById("sysArchBtn").onclick = openSysArch;

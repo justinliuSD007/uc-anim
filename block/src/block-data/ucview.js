@@ -550,7 +550,7 @@
       } catch (e) {}
     }
 
-    function startPlayer(u, src){
+    function startPlayer(u, src, at){
       var box = document.getElementById("udPlay");
       var seqStatic = document.getElementById("udSeq");
       var seqPlay = document.getElementById("seqPlay");
@@ -560,16 +560,17 @@
         return;
       }
       var bp = (playBreak[u.id] != null) ? playBreak[u.id] : null;
-      var resumeAt = bp && typeof bp === "object" ? bp.step : bp;
+      if(bp && bp.source!==src){delete playBreak[u.id];bp=null;}
+      var resumeAt = typeof at==="number"?at:bp && typeof bp === "object" ? bp.step : bp;
       var resumeSpeed = bp && typeof bp === "object" ? bp.speed : 1;
       if (seqStatic) seqStatic.style.display = "none";
       box.style.display = "block";
       if (seqPlay) seqPlay.style.display = "none";
       window.UcPlay.mount(box, src || "", {
-        resumeAt: resumeAt,
+        resumeAt: resumeAt, single:typeof at==="number",
         speed: resumeSpeed || 1,
         onEnd: function(step, speed){
-          playBreak[u.id] = { step: step, speed: speed || 1 };
+          playBreak[u.id] = { step: step, speed: speed || 1,source:src };
           if (typeof toast === "function") toast("已结束播放，可点「断点续播」继续", false);
         },
         onClose: function(){
@@ -590,7 +591,9 @@
       if (!box) return;
       box.innerHTML = '<div class="seq-loading">正在渲染时序图…</div>';
       var src = plain(rec, findField("时序图源码"));
-      if (window.SeqView && src) window.SeqView.render(box, src);
+      if(window.SeqView && src){
+        window.SeqView.render(box,src,function(index){startPlayer(u,src,index)});
+      }
       else box.innerHTML = '<div class="seq-empty">该 UC 尚未填写时序图源码</div>';
     }
 

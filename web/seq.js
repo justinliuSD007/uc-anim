@@ -87,7 +87,7 @@
   var BOX_TINTS = [["#EEF2FC", "#B9C6E6"], ["#F3F0FA", "#C9BEE4"], ["#EDF6F4", "#AED4CC"], ["#FDF3EC", "#E5C4AC"]];
 
   /* 渲染整张时序图到 container（自动高度，不截断） */
-  function render(container, mermaid){
+  function render(container, mermaid, onPick){
     container.innerHTML = "";
     var P = parse(mermaid || "");
     if (!P.parts.length){
@@ -184,6 +184,13 @@
         if (nw > navail) nfs = Math.max(9.5, nfs * navail / nw);
         txt(svg, 66, y + 5, noteTxt, nfs, "#6b5a12", "start", "400");
       }
+    });
+    if(typeof onPick==="function")P.steps.forEach(function(st,i){
+      if(st.kind!=="msg")return;
+      var hit=el("rect",{x:0,y:yOf(i)-ROW*.55,width:W,height:ROW,fill:"transparent",cursor:"pointer","data-msg":st.num,role:"button",tabindex:0,"aria-label":"播放时序 "+st.num+" "+st.text},svg);
+      el("title",{},hit).textContent="播放时序 "+st.num+" · "+st.text;
+      hit.onclick=function(){onPick(st.num-1)};
+      hit.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();onPick(st.num-1)}};
     });
     return P;
   }
