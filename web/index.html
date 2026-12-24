@@ -23,7 +23,10 @@
   header .sp{flex:1}
 
   /* 顶部状态对用户隐藏，信息只在「诊断」弹窗里展示 */
-  #srcBadge,#ver,#diagStrip{display:none !important}
+  #srcBadge,#diagStrip{display:none !important}
+  #app[data-record-status] > :not(header):not(#recordStatus), #app[data-record-status] #picker{display:none !important}
+  #recordStatus{margin:auto;padding:24px;text-align:center;font-size:14px;line-height:1.8}
+  #recordRetry{margin:12px auto 0;color:#fff;background:#474697;border:none;border-radius:6px;padding:7px 16px;cursor:pointer}
   #srcBadge{font-size:11px;padding:2px 8px;border-radius:10px;background:#ffffff22;border:1px solid #ffffff44;color:#fff}
   #srcBadge.rec{background:#AB3E90;border-color:#AB3E90}
   header button{cursor:pointer;border:1px solid #3a4a66;background:#22304a;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;flex:0 0 auto}
@@ -104,10 +107,14 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
-    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.0</span>
+    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.1</span>
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
+  <div id="recordStatus" role="status" hidden>
+    <div id="recordMessage"></div>
+    <button id="recordRetry" type="button" hidden>重新读取</button>
+  </div>
   <div id="diagStrip">当前为独立预览（不在多维表格中），使用内置 36 个 UC 快照</div>
   <div id="tabs">
     <button id="tabSeq" class="on">时序图</button>
@@ -139,6 +146,7 @@
     <div class="prog" id="prog"></div>
   </footer>
 </div>
+<script src="./vendor/block-bundle.js"></script>
 <script src="./vendor/api-bundle.js"></script>
 <script src="./data/ucs.js"></script>
 <script>
@@ -879,6 +887,26 @@ window.UCMotion={timeline,plan,diagram,direction,caption,render,deck,attach,rele
 /* END UC-MOTION */
 </script>
 <script>
+// A hosted record must never show a different UC from the standalone demo.
+const recordHost = /(^|\.)(feishupkg|larkpkg)\.(com|cn)$/.test(location.hostname) ||
+  (window.parent !== window && /(^|\.|\/\/)(feishu\.cn|larksuite\.com)(\/|$)/i.test(location.ancestorOrigins?.[0] || document.referrer));
+let recordTimer;
+function recordStatus(message, retry=false){
+  if(!recordHost) return;
+  clearTimeout(recordTimer);
+  const app=document.getElementById('app');
+  if(message) {
+    app.dataset.recordStatus=retry?'error':'loading';
+    S.playing=false;cancelAnimationFrame(raf);
+    UCMotion.release(document.getElementById('scene'));
+    document.getElementById('title').textContent='UC 演示动画';
+    S.uc=null;S.steps=[];S.i=0;
+    if(!retry) recordTimer=setTimeout(()=>recordStatus('读取当前记录超时，请重新读取。',true),20000);
+  } else delete app.dataset.recordStatus;
+  document.getElementById('recordMessage').textContent=message;
+  document.getElementById('recordStatus').hidden=!message;
+  document.getElementById('recordRetry').hidden=!retry;
+}
 const DATA = window.UCS;
 const S = {uc:null, steps:[], parts:[], i:-1, playing:false, t0:0, speed:1, bp:null};
 const STEP_MS = 2600;
@@ -1116,6 +1144,7 @@ function loadObject(u){
   refresh();
 }
 window.addEventListener("message", (ev)=>{
+  if(recordHost)return;
   const d=ev.data;
   if(!d || typeof d!=="object" || d.type!=="uc-mermaid") return;
   if(typeof d.mermaid!=="string" || d.mermaid.indexOf("sequenceDiagram")<0) return;
@@ -1170,7 +1199,10 @@ function applyUC(code){
 }
 async function initBase(){
   let sdk=null;
-  if(window.__BITABLE_API__ && window.__BITABLE_API__.bitable){
+  if(window.BlockBitable?.bitable?.base){
+    sdk = window.BlockBitable;
+    window.__sdkSrc = "block-bundle";
+  }else if(window.__BITABLE_API__ && window.__BITABLE_API__.bitable){
     sdk = window.__BITABLE_API__;
     window.__sdkSrc = "block-bitable-api";
     window.__sdkOk = "官方 API 已加载";
@@ -1181,6 +1213,7 @@ async function initBase(){
       window.__sdkOk = "通用 SDK 已加载";
     }catch(e){
       window.__sdkErr = "导入失败: " + (e && (e.message||e));
+      recordStatus("无法加载多维表格组件，请重新读取。",true);
       return;
     }
   }
@@ -1229,7 +1262,8 @@ async function initBase(){
     };
     // 记录里的时序图源码字段（名字含“时序图源码”或“mermaid”）
     const srcField = fields.find(f=>f.name==="时序图源码")||fields.find(f=>/时序图源码|时序图|mermaid/i.test(f.name));
-    const titleField = fields.find(f=>/场景用例名称|用例名称|名称/.test(f.name));
+    const titleField = fields.find(f=>f.name==="场景用例名称") || fields.find(f=>/用例名称|名称/.test(f.name));
+    const codeField = fields.find(f=>f.name==="场景用例编号");
     const ridTries=[];
     const currentRecordId = async ()=>{
       // 1) 选中单元格/记录
@@ -1260,7 +1294,10 @@ async function initBase(){
     let revision=0;const fromRecordSource = async (rev)=>{
       const rid = await currentRecordId();
       diag.recordId = rid||"(空)";
+      if(rev!==revision) return false;
       if(!rid){ diag.tries.push("未取到当前记录"); return false; }
+      if(S.uc?.record!==rid) recordStatus("正在读取当前记录的时序图…");
+      diag.found="";
       const ordered = srcField ? [srcField] : fields;
       for(const f of ordered){
         let text="";
@@ -1274,11 +1311,13 @@ async function initBase(){
         diag.found = f.name;
         let title="";
         if(titleField){ try{ title=asText(await table.getCellValue(titleField.id, rid)); }catch(e){} }
-        let code="";
-        for(const cf of ucFields){ const c=matchUC(await readCell(cf.id, rid)); if(c){ code=c; break; } }
+        let code=codeField?(await readCell(codeField.id,rid)).trim():"";
+        if(!code) for(const cf of ucFields){ const c=matchUC(await readCell(cf.id, rid)); if(c){ code=c; break; } }
         if(rev!==revision)return false;
         if(S.uc?.record!==rid || S.uc.mermaid!==text || S.uc.uc!==(code||"当前记录") || S.uc.title!==(title||"当前记录")){
+          recordStatus("");
           const loaded=loadFromSource(text,title,code);loaded.record=rid;
+          if(!S.steps.length) recordStatus("当前时序图没有可播放的消息。",true);
         }
         return true;
       }
@@ -1293,6 +1332,12 @@ async function initBase(){
     };
     const sync = async ()=>{
       const rev=++revision;if(await fromRecordSource(rev)){ setStrip("SDK ok ｜ 记录 "+(diag.recordId||"-")+" ｜ 源码字段「"+(diag.found||"-")+"」"); return; }
+      if(rev!==revision)return;
+      if(recordHost){
+        recordStatus(!diag.recordId || diag.recordId==="(空)" ? "未定位到当前记录，请重新打开用例。" :
+          "没有读到当前记录的时序图，请检查「时序图源码」字段。",true);
+        return;
+      }
       const rid=await currentRecordId();
       if(rev!==revision)return;
       if(rid && srcField){
@@ -1313,12 +1358,14 @@ async function initBase(){
       setStrip("SDK ok ｜ 表 "+table.id+" ｜ 记录 "+(diag.recordId||"未取到")+" ｜ 源码字段 "+(diag.found||"未找到")+" ｜ "+(ridTries.join(" ; ")||"无尝试")+" ｜ 字段数 "+fields.length, true);
       if(rev===revision&&code) applyUC(code);
     };
-    try{ base.onSelectionChange(()=>{ sync(); }); }catch(e){}
-    try{ if(typeof table.onRecordModify === "function") table.onRecordModify(()=>{ sync(); }); }catch(e){}
-    try{ window.addEventListener("focus", ()=>sync()); }catch(e){}
+    const resync=()=>sync().catch(()=>recordStatus("无法读取当前记录的时序图。",true));
+    try{ base.onSelectionChange(resync); }catch(e){}
+    try{ if(typeof table.onRecordModify === "function") table.onRecordModify(resync); }catch(e){}
+    try{ window.addEventListener("focus",resync); }catch(e){}
     await sync();
   }catch(e){
-    console.debug("Base SDK 初始化失败，使用快照数据", e && e.message);
+    recordStatus("未能连接多维表格，请重新读取。",true);
+    console.debug("Base SDK 初始化失败", e && e.message);
     S.diag=null;
     const ds0=document.getElementById("diagStrip");
     if(ds0){
@@ -1353,6 +1400,10 @@ document.getElementById("endplay").onclick=endPlay;
   const q = new URLSearchParams(location.search);
   const want = (q.get("uc")||"").toUpperCase();
   const hit = DATA.ucs.find(u=>u.uc===want);
+  if(recordHost){
+    document.getElementById("recordRetry").onclick=()=>location.reload();
+    recordStatus("正在读取当前记录的时序图…");
+  }else{
   if(hit){ picker.value = hit.uc; loadUC(hit.uc); } else { loadUC(DATA.ucs[0].uc); }
   const sd=q.get("srcdata");
   if(sd){ try{ loadFromSource(decodeURIComponent(escape(atob(sd.replace(/-/g,"+").replace(/_/g,"/")))), "调试源码", "调试"); }catch(e){ console.warn("srcdata 解码失败",e); } }
@@ -1360,6 +1411,8 @@ document.getElementById("endplay").onclick=endPlay;
   if((q.get("layout")||"")==="anim"){ app.classList.add("anim-only"); layoutBtn.textContent="⛶ 恢复分屏"; }
   const stepParam = parseInt(q.get("step")||"0",10);
   if(stepParam>0 && stepParam<=S.steps.length){ S.i = stepParam-1; refresh(); }
+
+  }
 
   // 诊断面板
   const diagBtn=document.getElementById("diagBtn");
@@ -1428,7 +1481,7 @@ document.getElementById("endplay").onclick=endPlay;
     drawSeq();
   },{passive:true});
 
-  initBase();
+  initBase().catch(()=>recordStatus("未能连接多维表格，请重新读取。",true));
 })();
 </script>
 </body>
