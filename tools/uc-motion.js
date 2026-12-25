@@ -35,11 +35,16 @@ function prism(x,y,w,d,h,top=white,left='#d4def1',right='#aebedc'){
 function platform(w=186,y=55){
  return shade(0,y-39,w+30,64)+at(0,y,prism(0,0,w,w,11,fill('platform'),'#d1dbed','#b0c3e0')+line('M-'+w+' -'+w*.4+' L0 0 '+w+' -'+w*.4,white,2));
 }
+// One projected V on the actual pad. The field lifeline uses the windsock.
 function pad(k=1){
- return at(0,0,shade(1,36,290,78)+oval(0,14,245,82,'#c7d4e9')+oval(0,7,245,82,fill('platform'),'stroke="#c2d1e9" stroke-width="1.8"')+
- oval(0,7,202,66,'none','stroke="#b1c1dd" stroke-width="3"')+oval(0,7,183,60,'none','stroke="#fff" stroke-width="3"')+
- group('translate(0 7) scale(1 .325) rotate(36)',line('M-46 -78V78M46 -78V78M-46 0H46','#becce5',21)+rep(12,i=>group('rotate('+i*30+')',line('M0 -211V-229',i%3===0?B:'#fff',9)))),k);
+ return at(0,0,shade(1,38,274,80)+oval(0,15,243,88,'#a5b6d0')+
+  oval(0,7,243,88,'#f4f8ff','stroke="#c5d2e8" stroke-width="2"')+
+  oval(0,7,215,77,'#98acc6','stroke="#fff" stroke-width="3"')+
+  oval(0,7,184,66,'#7389a7','stroke="#fff" stroke-width="5"')+
+  rep(12,i=>group('translate(0 7) scale(1 .36) rotate('+i*30+')',line('M0 -194V-207',i%3===0?'#ffe19a':white,7)))+
+  path('M-102 -33H-58L0 34L58 -33H102L20 53H-20Z',white,'none',0,'data-pad="V"'),k);
 }
+
 // Geometry in the same three-quarter view as the official AirCab front/side turnaround.
 // Each of the two skids is a translation of a single projected footprint.
 function undercarriage(far){
@@ -175,7 +180,7 @@ function consoleUnit(role,action){
   rep(4,i=>rect(-24,-23+i*13,33+(i%2)*13,4,2,i===0?'#f2a0c4':'#b0c9e4')+dot(23,-21+i*13,2.3,'#72e0d9'))+move('blink',rect(-25,24,48,2,1,'#8fe6ff')));
  let chair=prism(-75,0,43,34,5,'#8e9fc2')+line('M-77 0v-36','#6d7c98',8)+rect(-110,-52,66,16,6,'#536381');
  let seat=path('M-121 -98Q-106 -108 -75 -88L-66 -41L-114 -50Z',fill('uniform'))+line('M-110 -85l25 9M-107 -76l23 9','#8999d4',2);
- return platform(176,57)+foliage(-123,-19,.79)+shade(15,2,153,48)+
+ return (op||role.includes('遥控站')?'':platform(176,57))+foliage(-123,-19,.79)+shade(15,2,153,48)+
  prism(9,-50,120,118,60,'#99a5c9','#c4d2e5','#95aace')+prism(18,-68,143,125,13,fill('ceramic'),'#d6e0f0','#9eafd1')+
  line('M19 -55L155 -109',B,3)+rep(3,i=>line('M82 '+(-61+i*7)+'l45 -18','#7185a8',3))+
  line('M45 -87v-32M113 -97v-28','#4c5c7c',7)+screens+
@@ -191,7 +196,7 @@ function system(role){
  if(fs) racks=at(-8,-25,racks,.9)+at(-4,-7,group('matrix(1 .33 0 1 0 -48)',rect(-61,-37,122,74,6,'#1b2e52')+chart()))+prism(-13,20,83,80,8,'#edf1fa');
  if(cargo||power) racks=prism(-8,-87,94,88,111,fill('ceramic'),'#e1e8f6','#a7b8d8')+
   (cargo?rep(3,i=>line('M-87 '+(-87+i*36)+'l65 26',B,7)):group('matrix(.84 .34 0 1 -48 -56)',rect(-24,-35,48,70,4,B)+path('M3 -23L-14 5H-2L-5 23L14 -5H3Z',white)));
- return platform(161,46)+shade(0,-9,129,51)+racks+(cloud?move('float',at(0,-200,path('M-49 12Q-64 9 -62 -10Q-60 -32 -39 -32Q-28 -73 9 -60Q34 -55 36 -34Q66 -29 65 -7Q64 13 43 13Z',fill('ceramic'),'#9cafd5',2)+line('M0 8V-33M-14 -19L0 -33L14 -19',B,5))):'');
+ return (fs?'':platform(161,46))+shade(0,-9,129,51)+racks+(cloud?move('float',at(0,-200,path('M-49 12Q-64 9 -62 -10Q-60 -32 -39 -32Q-28 -73 9 -60Q34 -55 36 -34Q66 -29 65 -7Q64 13 43 13Z',fill('ceramic'),'#9cafd5',2)+line('M0 8V-33M-14 -19L0 -33L14 -19',B,5))):'');
 }
 function building(role){
  if(/起降场/.test(role))return pad(.7)+at(-94,-12,line('M0 0V-120',N,4)+path('M1 -118L66 -105L62 -89L1 -99Z','#da805f')+line('M19 -113L17 -99M42 -108L40 -95',white,9));
@@ -212,6 +217,11 @@ function interpret(m){
  if(m.kind!=='msg')return m.kind;
  if(own && m.from==='GAC-A6' && !m.tag.startsWith('IF-')){
    if(/^产生(?:所需飞行|飞行所需)推力$/.test(t))return 'thrust';
+   if(t==='触地')return 'contact';
+   if(t==='执行进近')return 'approach';
+   if(t==='执行左管道避让')return 'avoidLeft';
+   if(t==='执行右管道避让')return 'avoidRight';
+   if(/^(?:执行备降|依据切换后的飞行计划引导航空器飞往备降点|跟踪航路点|执行指点飞行)$/.test(t))return 'fly';
    if(t==='动力自检')return 'rotorCheck';
    if(/^(?:悬停等待|保持悬停|减速至悬停)$/.test(t))return 'hover';
    if(/^(?:下降减速至进近|下降至悬停点)$/.test(t))return 'approach';
@@ -219,7 +229,7 @@ function interpret(m){
  }
  if(own && m.from==='GAC-A6' && !m.tag.startsWith('IF-')&&!/指令|请求|反馈|信息|建议|条件|拒绝|取消|禁止|失败/.test(t)){
    if(/^(执行一键起飞|起飞至|垂直起飞)/.test(t))return 'lift';
-   if(/^执行一键降落|^垂直降落|^降落至|^执行紧急着陆|^实施着陆|^执行着陆$|^下降至着陆点$/.test(t))return 'land';
+   if(/^(?:执行一键降落|垂直降落|降落至.*|执行紧急着陆|实施着陆|执行着陆|下降至着陆点)$/.test(t))return 'land';
    if(/^加速爬升|^继续飞行$|^沿.*飞行/.test(t))return 'fly';
    if(/^舱门机构.*开启/.test(t))return 'unseal';
    if(/^舱门机构.*关闭/.test(t))return 'seal';
@@ -280,6 +290,93 @@ function timeline(raw,source=''){
  if(pending.length&&frames.length)frames.at(-1).notes.push(...pending);
  return {...raw,steps:frames,blocks:intervals,notes};
 }
+// Only executed aircraft actions change the physical scene. A request, a route
+// selection or an acknowledgement never moves the aircraft to a destination.
+function initialFlight(rows){
+ const acts=new Set(rows.filter(m=>m.from==='GAC-A6'&&m.self&&!m.tag.startsWith('IF-')).map(m=>m.title));
+ const has=x=>acts.has(x);
+ let phase='station';
+ if(!rows.some(m=>m.action==='lift')){
+  if(has('执行紧急着陆')||has('根据迫降导引请求生成紧急着陆导引指令'))phase='urgent';
+  else if(has('执行指点飞行'))phase='commanded';
+  else if(has('执行备降'))phase='handover';
+  else if(has('依据切换后的飞行计划引导航空器飞往备降点'))phase='select';
+  else if(has('执行左管道避让')||has('执行右管道避让'))phase='traffic';
+  else if(has('按操控员的速度控制输入调节推力大小'))phase='manual';
+  else if(has('按链路丢失策略自主保持安全飞行'))phase='link';
+  else if(has('启动自主迫降并提供执行状态')||has('启动自主迫降并报告启动状态'))phase='warning';
+ }
+ return {phase,level:phase==='station'?0:1,contactStep:has('触地'),explicitLift:has('起飞至悬停高度')};
+}
+function advanceFlight(m,state){
+ const t=m.title, prev=state.phase;
+ let phase=prev,level=state.level;
+ const alternate=prev==='divert'||prev==='alternate'||prev==='alternateFinal';
+ switch(m.action){
+  case 'lift':
+   if(state.explicitLift&&t==='执行一键起飞'){
+    phase='spool';m.action='prepareLift';
+   }else {phase='takeoff';level=t.startsWith('起飞至')?0.72:0.45}
+   break;
+  case 'fly':
+   if(t.startsWith('加速爬升'))phase='climb';
+   else if(t==='执行指点飞行')phase='vector';
+   else if(t==='执行备降'||t==='依据切换后的飞行计划引导航空器飞往备降点')phase='divert';
+   else if(prev==='hold'||prev==='arrival')phase='arrival';
+   else phase=alternate?'divert':'cruise';
+   level=1;break;
+  case 'avoidLeft':case 'avoidRight':phase='avoid';level=1;break;
+  case 'hover':phase=prev==='arrival'?'hold':prev==='traffic'||prev==='avoid'?'avoidHold':'hover';level=state.level||.72;break;
+  case 'approach':phase=alternate?'alternateFinal':'final';level=t==='下降至悬停点'?0.42:0.61;break;
+  case 'align':phase=alternate?'alternateFinal':'final';level=t==='对准着陆点'?0.57:0.34;break;
+  case 'land':
+   if(t==='执行紧急着陆'){phase='emergency';level=0}
+   else {phase=alternate?'alternateFinal':'final';level=t==='执行一键降落'?0.82:state.contactStep?0.15:0}
+   break;
+  case 'contact':phase=alternate?'alternateGround':'landed';level=0;break;
+ }
+ if(m.self&&m.from==='GAC-A6'&&!m.tag.startsWith('IF-')){
+  if(t==='抵达末航路点'&&level)phase='arrival';
+  if(t==='切换至备降飞行计划'&&level)phase='alternate';
+  if(/^启动自主迫降并(?:提供执行|报告启动)状态$/.test(t)&&level)phase='urgent';
+  // With separate guidance, thrust and ground confirmation messages, keep
+  // the last descent pose above the field until the contact guard has passed.
+  if(level&&t==='按紧急着陆导引指令调节推力大小'){
+   phase='emergency';m.action='decelerate';level=Math.min(level,.8);
+  }else if(level&&t==='按紧急着陆导引指令调节推力方向'){
+   phase='emergency';m.action='decelerate';level=Math.min(level,.62);
+  }else if(prev==='emergency'&&m.action==='thrust'){
+   level=Math.min(level,.19);
+  }else if(t==='依据接地状态报告迫降着陆结果'){
+   phase='emergencyGround';state.level=level=0;
+  }
+ }
+ m.phase=phase;m.level=state.level;m.endLevel=level;m.airborne=state.level>0;
+ state.level=level;
+ state.phase=phase==='climb'?'cruise':phase==='emergency'&&!level?'emergencyGround':phase;
+ if(m.action==='land'&&!level&&phase!=='emergency')state.phase=alternate?'alternateGround':'landed';
+}
+const phaseTitles={
+ spool:'起飞准备',takeoff:'垂直起飞',climb:'爬升至巡航',cruise:'航路巡航',arrival:'末航路点',hold:'末点等待',hover:'悬停',
+ final:'进近着陆',landed:'着陆区',select:'备降处置',alternate:'备降计划',divert:'备降航段',
+ alternateFinal:'备降进近与着陆',alternateGround:'备降场地',urgent:'迫降处置',emergency:'紧急着陆',emergencyGround:'迫降现场',
+ traffic:'空中避让',avoid:'管道避让',avoidHold:'避障悬停',manual:'远程操控',commanded:'远程指挥',vector:'指点飞行',
+ link:'链路降级处置',warning:'飞行告警',handover:'操控权限移交'
+};
+function landscape(phase){
+ switch(phase){
+  case 'station':case 'spool':case 'takeoff':case 'hover':return 'port';
+  case 'arrival':case 'hold':case 'final':case 'landed':return 'arrival';
+  case 'alternateFinal':case 'alternateGround':return 'refuge';
+  case 'urgent':case 'warning':return 'ridge';
+  case 'emergency':case 'emergencyGround':return 'meadow';
+  case 'divert':return 'valley';
+  case 'avoid':case 'traffic':case 'avoidHold':return 'traffic';
+  case 'manual':case 'vector':case 'commanded':case 'handover':case 'link':return 'coast';
+  default:return 'river';
+ }
+}
+
 function plan(s){
  if(planCache.has(s.steps))return planCache.get(s.steps);
  const names=new Map(s.parts.map(p=>[p.alias,p.name])), ord=new Map(s.parts.map((p,i)=>[p.alias,i]));
@@ -296,7 +393,8 @@ function plan(s){
  });
  // Never carry a potential outcome from an optional/alternative path into its sibling.
  const boardAt=rows.findIndex(m=>m.action==='board'),exitAt=rows.findIndex(m=>m.action==='exit');
- let states=[{inCabin:boardAt<0&&(exitAt>=0||rows.some(m=>m.action==='lift'||m.action==='land'))}],prev=[];
+ const initial=initialFlight(rows);
+ let states=[{...initial,inCabin:initial.level>0||boardAt<0&&(exitAt>=0||rows.some(m=>m.action==='lift'||m.action==='land'))}],prev=[];
  rows.forEach((m,i)=>{
    const path=input.steps[i].path||[];let k=0;
    while(k<path.length&&prev[k]===path[k])k++;
@@ -305,9 +403,7 @@ function plan(s){
    m.inCabin=memory.inCabin;
    if(m.action==='board')memory.inCabin=true;
    if(m.action==='exit'||(m.self&&m.from==='乘员'&&/离开乘员舱/.test(m.title)))memory.inCabin=false;
-   m.airborne=!!memory.airborne;m.openDoor=!!memory.openDoor;
-   if(['lift','fly','hover','align','approach'].includes(m.action))memory.airborne=true;
-   if(m.action==='land')memory.airborne=m.title==='执行一键降落';
+   advanceFlight(m,memory);m.openDoor=!!memory.openDoor;
    if(m.action==='unseal')memory.openDoor=true;
    if(m.action==='seal')memory.openDoor=false;
    prev=path;
@@ -425,7 +521,7 @@ function instrument(a){
 }
 
 
-const flightActs=new Set(['lift','land','fly','thrust','rotorCheck','hover','align','approach']);
+const flightActs=new Set(['lift','prepareLift','decelerate','land','contact','avoidLeft','avoidRight','fly','thrust','rotorCheck','hover','align','approach']);
 // One floor plan per UC, independent of the current message and of play order.
 // A fixed camera lets an observer track a person even when the sender changes.
 const slots={
@@ -446,7 +542,14 @@ function mapCast(s){
  for(const p of s.parts)add(p.alias,p.name||p.alias);
  for(const st of s.steps)if(st.kind==='msg'){add(st.frm,st.frm);add(st.to,st.to)}
  if(!cast.some(r=>r.craft))cast.push({id:null,name:'GAC-A6',craft:true,reference:true});
+ // The operator and remote console are one workstation. Co-locate the
+ // fleet service system without merging any lifelines or creating messages.
+ const indoors=cast.filter(r=>/操控员|遥控站|机队服务站/.test(r.name))
+   .sort((a,b)=>Number(b.lead)-Number(a.lead)||Number(/机队/.test(a.name))-Number(/机队/.test(b.name)));
+ const desks=new Map(indoors.map((r,i)=>[r,['west','sw','nw'][i]]));
  function prefs(r){
+  if(desks.get(r))return [desks.get(r)];
+  if(r.lead&&indoors.length)return ['east','se','gate'];
   if(r.craft)return ['apron'];
   if(r.lead)return ['west','sw','nw'];
   if(/乘员/.test(r.name))return ['sw','gate'];
@@ -460,7 +563,7 @@ function mapCast(s){
   return [];
  }
  const taken=new Set();
- const priority=r=>r.craft?0:r.lead?1:/乘员|场地|环境|其他空域|卫星/.test(r.name)?2:/操控|地勤/.test(r.name)?3:4;
+ const priority=r=>r.craft?0:desks.get(r)?0.5:r.lead?1:/乘员|场地|环境|其他空域|卫星/.test(r.name)?2:/操控|地勤/.test(r.name)?3:4;
  let extra=0;
  for(const r of [...cast].sort((a,b)=>priority(a)-priority(b))){
   r.slot=[...prefs(r),...lanes].find(k=>!taken.has(k));
@@ -468,6 +571,13 @@ function mapCast(s){
    // Future diagrams with more actors extend the forecourt instead of dropping people.
    r.slot='extra'+extra;r.x=140+(extra%4)*267;r.y=906+floor(extra/4)*223;r.scale=.78;extra++;
   }else [r.x,r.y,r.scale]=slots[r.slot];
+  if(desks.get(r)){
+   r.indoor=true;r.x=145;
+   r.y=r.slot==='west'?(indoors.length===2?366:390):r.slot==='sw'?651:143;
+  }else if(r.slot==='nw'&&indoors.length){
+   if(/其他空域/.test(r.name)){r.x=335;r.y=108;r.scale=.605}
+   else r.x=/维修主管/.test(r.name)&&indoors.length===1?300:396;
+  }
   taken.add(r.slot);
   r.cy=r.y-(r.craft?69:54*r.scale);
   r.ly=r.y+(r.craft?82:66*r.scale);
@@ -489,9 +599,10 @@ function mapCast(s){
  }
  const limit=taken.has('east')?48:cast.length<=3?106:76;
  if(total)plane.x+=Math.round(limit*balance/total);
+ if(indoors.length)plane.x=Math.max(532,plane.x);
  // Keep the main actor clear of the neighbouring upper station when they exchange messages.
  const nw=cast.find(r=>r.slot==='nw'),west=cast.find(r=>r.slot==='west');
- if(nw&&west&&!taken.has('ne')&&s.steps.some(st=>st.kind==='msg'&&
+ if(nw&&!nw.indoor&&west&&!taken.has('ne')&&s.steps.some(st=>st.kind==='msg'&&
     ((st.frm===nw.id&&st.to===west.id)||(st.frm===west.id&&st.to===nw.id)))){
   nw.slot='ne';nw.x=slots.ne[0];
  }
@@ -530,36 +641,130 @@ function gardens(x,y,z=1){
 function apronLight(x,y){
  return at(x,y,prism(0,2,9,9,3)+line('M0 -3v-35','#9cacc5',3)+path('M-8 -42H8L5 -32H-5Z','#7891b2')+line('M-6 -39H6','#ffdf86',4));
 }
-function district(world){
+// Open-front terminal. The common walls, floor and fascia enclose both
+// workspaces, with a clear corridor between their independently routed ports.
+function terminal(roles){
+ if(!roles.length)return '';
+ const high=Math.min(...roles.map(r=>r.y))-211;
+ const low=Math.max(...roles.map(r=>r.y+(r.lead?115:97)));
+ const y=Math.max(14,high),h=low-y;
+ const desk=roles.some(r=>/操控员/.test(r.name))&&!roles.some(r=>/遥控站/.test(r.name));
+ const inside=path('M14 40L74 16H238V'+(h-31)+'L210 '+h+'H14Z','#e4eafa','#c4d1e8',2)+
+  rep(floor((h-121)/37),i=>line('M19 '+(115+i*37)+'l238 -95','#d3dfef',1))+
+  rect(74,24,164,83,1,'#afc9ec')+
+  rep(5,i=>rect(80+31*i,33,27,65,0,i%2?'#d5e9fd':'#c6e0f7'))+
+  line('M77 77H238M77 106H238',white,4)+
+  path('M14 39L74 15V107L14 131Z','#9db7dc')+
+  path('M14 39H22V'+h+'H14Z','#839fc8')+
+  path('M14 '+h+'H209L272 '+(h-31)+'v14L209 '+(h+14)+'H14Z','#bbcee6')+
+  line('M14 '+h+'H209L272 '+(h-31),white,4)+
+  rep(floor((h-65)/66),i=>line('M25 '+(88+i*66)+'v32','#fff',3));
+ const sign=path('M8 20L73 -6H275L211 20Z',white,'#b8cde5',2)+
+  path('M211 20L275 -6V25L211 51Z','#303c82')+rect(8,20,203,31,1,B)+
+  rep(3,i=>rect(21+i*6,38-i*4,3,6+i*4,1,'#a6e4e4'))+
+  label(116,44,'航站点',23,white,650)+line('M20 54H203','#76cdc5',3);
+ const equipment=desk?roles.filter(r=>/操控员/.test(r.name)).map(r=>
+  at(106,r.y-y-122,rect(-48,-15,96,30,7,white,'stroke="#b0c5e4" stroke-width="1.5"')+
+   label(0,7,'遥控站',21,B,650))).join(''):'';
+ const rail=roles.length>1?at(0,roles.at(-1).y-y-167,
+  path('M25 9H202L253 -12V-1L202 20H25Z','#aec4e1')+
+  path('M25 -8H202L253 -29V-12L202 9H25Z','#f7fbfe')+
+  line('M30 5H202L253 -16','#6c9cd4',3)+foliage(51,-4,.56)):'';
+ return at(0,y,inside+group('scale(.87 1)',sign)+rail+equipment,1,'data-terminal="1"');
+}
+function sceneTitle(m,mini){
+ const text=phaseTitles[m.phase];
+ if(!text||mini)return '';
+ const w=58+23*text.length;
+ return at(598,36,rect(-w/2,-21,w,42,21,white,'stroke="#c1d2ea" stroke-width="1.8"')+
+  dot(20-w/2,0,5.6,/迫降|紧急|告警/.test(text)?'#dd8054':teal)+label(9,8,text,23,N,650));
+}
+function peak(x,y,k){
+ return at(x,y,shade(0,-14,123,40)+path('M-112 -18L-19 -140L98 -27L12 6Z','#a2d2cc')+
+ path('M-19 -140L98 -27L12 6Z','#66a9ad')+path('M-112 -18L-50 -54L-19 -140L-5 -64L12 6Z','#85bdb7')+
+ path('M-19 -140L23 -99L-5 -108L-12 -90L-30 -104L-51 -97Z','#e9f5f3'),k);
+}
+function bridge(x,y,k){
+ return at(x,y,line('M-279 -116L263 101','#e0e6f0',24)+rep(4,i=>prism(-88+i*55,-36+i*22,10,12,19,'#5881bf','#90aada','#759ac8'))+
+  line('M-145 -58L145 58','#7993b9',27)+line('M-145 -62L145 54',white,26)+line('M-145 -62L145 54','#becde3',20)+
+  line('M-145 -62L145 54',white,2,dash)+
+  rep(2,i=>at(-63+126*i,-25+50*i,line('M-55 -22L0 -63L56 22','#90aada',2)+
+  line('M-27 -11L0 -63L27 11','#90aada',2)+line('M0 0V-67','#4a75b2',7))),k);
+}
+function river(valley){
+ const water=valley?'M-95 777L264 634Q299 618 421 627T578 602L1277 321':'M-40 838L1190 346';
+ return line(water,white,138)+line(water,valley?'#88cabc':'#a2d7df',123)+line(water,valley?'#9ddcd1':'#b4e6ed',110)+
+  rep(13,i=>line('M'+(689+i*34)+' '+(588-i*13.6+(i%3)*17)+'l26 -10.4','#edfeff',3))+
+  (valley?'':bridge(742,541,.95));
+}
+function city(x,y,k){
+ return at(x,y,hall(3,-22,.55,10)+hall(77,-40,.51,6)+hall(147,-16,.51,12)+hall(-38,-11,.42,5)+
+  hall(43,21,.66,7)+hall(122,39,.54,4)+gardens(195,2,.56)+gardens(-32,15,.45),k);
+}
+function rollingHills(){
+ return path('M0 396L395 198L585 274L1145 50V0H0Z','#d2ece4')+
+   path('M63 849L821 545L1068 645L1290 555V900H77Z','#cce9dc')+
+   rep(5,i=>peak(330+135*i,177-i%2*13,.35+.125*(i%3)))+
+   rep(11,i=>fir(225+i*67,212-i*11+21*(i%2),.48+.19*(i%3)))+
+   rep(12,i=>fir(485+i*47,695-i*13+17*(i%3),.52+.17*(i%3)));
+}
+function shoreline(){
+ return path('M56 840L458 679Q583 630 602 599T690 531L1310 283V864Z','#a5d9e8',white,8)+
+  rep(4,i=>line('M'+(686+i*67)+' '+(562+i*10)+'l110 -44','#cde9f7',4))+
+  at(695,640,shade(7,3,77,17)+path('M-63 3L38 -36L76 -22L-22 17L-58 15Z','#6686b1')+
+   prism(-25,4,84,24,7,white)+prism(-17,-5,40,18,18,'#eaf7ff','#c5daef','#6696be')+
+   line('M-5 -34v-19',B,3),.86);
+}
+function district(world,land){
  const has=k=>world.cast.some(r=>r.slot===k);
  const apron=world.cast.find(r=>r.slot==='apron');
+ const rooms=world.cast.filter(r=>r.indoor).sort((a,b)=>a.y-b.y);
+ const port=['port','arrival','refuge'].includes(land), meadow=land==='meadow';
  const edge='M16 275L155 114L540 73L925 114L1064 275V511L920 669L540 744L160 669L16 511Z';
  const frame=shade(540,501,535,281)+
  path('M16 511L160 669L540 744L920 669L1064 511V531L920 689L540 764L160 689L16 531Z','#c7d4e9')+
- path('M540 744L920 669L1064 511V531L920 689L540 764Z','#a7b9d9')+
- path(edge,'#e9eff8','#cfdbec',2);
- const road='M41 411L540 151L1039 411M1039 370L540 630L41 370';
+ path('M540 744L920 669L1064 511V531L920 689L540 764Z','#a7b9d9')+path(edge,'#e9eff8','#cfdbec',2);
  const grid=rep(15,i=>line('M'+(i*91-530)+' 150l1230 632M'+(i*91-325)+' 790l1250 -647','#c9d6e9',1.25));
- const court=path('M0 0H1080V790H0Z','#f1f5fb')+
- group('',grid,fade(.26))+line(road,white,26)+line(road,'#dce4f2',19)+line(road,white,2.3,'stroke-dasharray="11 11"')+
- line('M-2 401L540 681L1088 398','#fdfefe',5);
+ const forest=['valley','refuge','ridge','meadow'].includes(land);
+ let floor=rect(-128,-60,1370,980,0,forest?'#edf7f0':'#f1f5fb')+group('',grid,fade(.24));
+ let vista='',detail='';
+ if(port){
+  floor+=line('M31 468L540 672L1090 452M25 366L539 160L1110 388',white,21)+
+   line('M31 468L540 672L1090 452M25 366L539 160L1110 388','#dee6f3',14);
+  if(land==='refuge')floor+=rollingHills();
+  else if(land==='arrival'){floor+=shoreline();vista+=city(691,169,.6)}
+  else{
+   if(!has('ne'))vista+=gardens(860,175,.83);
+   if(!has('se')&&has('east'))vista+=hangar(852,584,.61);
+   if(!has('east'))vista+=hangar(952,401,.65);
+  }
+  vista+=at(546,162,hall(-31,9,.55,3)+at(43,4,tower(),.63));
+  if(!has('gate'))vista+=gardens(527,671,.68);
+  detail+=apronLight(apron.x-163,apron.y+68)+apronLight(apron.x+163,apron.y+68)+at(apron.x,apron.y+3,pad(.74));
+ }else if(forest){
+  floor+=rollingHills();
+  if(land==='valley')floor+=river(true)+bridge(723,544,.91)+hall(806,651,.4,3);
+  else if(land==='ridge')floor+=river(true)+peak(708,672,.88)+peak(630,671,.56);
+  else floor+=path('M217 416L603 262L948 400L562 555Z','#d8ecd5')+
+   rep(7,i=>fir(312+i*36,594+i*14,.64+(i%2)*.25))+rep(6,i=>fir(856+i*22,299+i*9,.56+(i%2)*.21));
+ }else if(land==='coast'){floor+=shoreline()+gardens(493,149,.88);vista+=move('groundScroll',city(691,170,.6))}
+ else{
+  vista+=move('groundScroll',city(568,161,.62));
+  floor+=river(false)+city(354,582,.77)+gardens(712,673,.62);
+  if(land==='traffic')floor+=rep(3,i=>line('M60 '+(479+71*i)+'l997 -399','#9daedd',17,fade(.36)));
+  else floor+=hall(891,560,.53,7);
+ }
+ if(!port&&!meadow){
+  const cloud=(x,y,k)=>at(x,y,oval(0,7,78,15,white)+oval(-25,0,36,22,white)+oval(10,-6,36,29,white)+oval(46,4,26,18,white),k,fade(.84));
+  detail+=move('mist',cloud(757,219,.72)+cloud(383,476,.62)+cloud(812,567,.63));
+ }
  const top='<clipPath id="@island">'+path(edge,white)+'</clipPath>'+
- '<g clip-path="url(#@island)">'+court+'</g>'+line(edge,'#cad7e8',1.7)+
+ '<g clip-path="url(#@island)">'+move('groundScroll',floor)+'</g>'+line(edge,'#cad7e8',1.7)+
  line('M16 511L160 669L540 744L920 669L1064 511',white,4);
- const terminal=at(536,125,hall(-31,9,.54,3)+at(43,4,tower(),.73));
- let spare='';
- if(!has('nw'))spare+=hall(207,178,.62,3);
- if(!has('ne'))spare+=gardens(860,175,.83);
- if(!has('se')&&has('east'))spare+=hangar(852,584,.61);
- if(!has('sw'))spare+=gardens(218,609,.79);
- if(!has('east'))spare+=hangar(952,401,.65);
- if(!has('gate'))spare+=gardens(527,671,.68);
- return frame+top+terminal+spare+
- gardens(98,503,.55)+gardens(952,503,.55)+
- apronLight(apron.x-163,apron.y+68)+apronLight(apron.x+163,apron.y+68)+
- at(apron.x,apron.y+3,pad(.71))+
+ return frame+top+vista+detail+terminal(rooms)+
  rep(Math.round((world.height-790)/223),i=>at(540,931+223*i,rect(-519,-163,1038,205,32,'#e9eff7')+line('M-518 -8H518','#b8c7dc',25)+line('M-518 -8H518',white,2,dash)));
 }
+
 function hangar(x,y,k){
  return at(x,y,shade(0,-6,139,45)+prism(0,-50,100,90,56,white,'#d5e2f5','#a5bfdd')+
   group('matrix(1 .40 0 1 -84 -79)',rect(0,0,74,47,2,'#8ca7d3')+rep(5,i=>line('M2 '+(3+i*9)+'H72','#bcd0e7',4)))+
@@ -582,14 +787,14 @@ function cabinSeat(){
   at(-15,31,person('乘员','seat'),1.06)+path('M-51 -48L-3 -35L-7 -19L-55 -30Z','#405481')+
   line('M-48 -49L-3 -37','#adbbdb',6);
 }
-function fieldStation(){
- return shade(4,2,131,40)+prism(0,32,121,113,9,'#f9fcff')+
-  group('matrix(1 -.4 1 .4 -22 -21)',rect(-70,-30,140,60,4,'#758cb6')+
-   line('M-62 0H62',white,2,'stroke-dasharray="12 9"')+
-   rep(5,i=>line('M-60 '+(i*10-20)+'h13M49 '+(i*10-20)+'h13',white,4)))+
-  line('M39 -30V-142',muted,4)+move('windsock',path('M40 -141L111 -129V-112L40 -119Z','#ed865f')+
+function fieldStation(m){
+ const remote=!['arrival','refuge','port'].includes(landscape(m.phase));
+ return shade(4,2,123,42)+prism(0,37,127,125,10,'#edf4fa')+
+  (remote?at(-12,-20,pad(.35)):prism(-25,-6,54,62,6,'#c7dedc')+rep(3,i=>apronLight(-76+i*34,-18+i*13)))+
+  line('M39 -10V-142',muted,4)+move('windsock',path('M40 -141L111 -129V-112L40 -119Z','#ed865f')+
   line('M59 -136V-120M86 -133V-117',white,9))+cones(28,28);
 }
+
 function crew(role,busy){
  let worker=/地勤|维修|应急/.test(role),guest=/乘员/.test(role);
  let props=role.includes('主管')?at(-49,-16,foliage(0,0,1.3)):guest?line('M40 -45v-18h13v19',muted,4)+rect(31,-46,31,44,6,'#5974c6')+line('M40 -35v25m8 -24v25','#93ade8',3)+dot(38,0,3.7,N)+dot(57,0,3.7,N):
@@ -611,11 +816,11 @@ function locationArt(r,m){
   const wash=act==='thrust'?rep(4,i=>at(-139+90*i,-63,move('wash',line('M0 0v50m-6 -8l6 9 6 -9','#7692c3',4,dash)))):'';
   return move('shadow',shade(0,0,175,39))+wash+move('air',air(flying,hatch)+scan);
  }
- if(/操控员|签派员|维护升级终端/.test(role))return at(0,-3,consoleUnit(role,act),.78);
+ if(/操控员|签派员|维护升级终端|遥控站/.test(role))return at(0,-3,consoleUnit(role,act),.78);
  if(/服务站|服务器|仓库|补能/.test(role))return at(0,-2,system(role),role.includes('云')?.66:.77);
  if(/其他空域/.test(role))return otherAircraft();
  if(role==='乘员' && m.inCabin && act!=='exit' && act!=='board')return cabinSeat();
- if(/起降场/.test(role))return fieldStation();
+ if(/起降场/.test(role))return fieldStation(m);
  if(/局方|空域属地|环境|导航系统|运营方|^高域$/.test(role))return at(0,-2,building(role),.81);
  if(role==='乘员'&&['board','exit'].includes(act))return move('walker',shade(0,2,50,11)+person(role,'walk',act==='exit'));
  const left=r.x>540;
@@ -642,6 +847,11 @@ function halo(r,m){
  const src=r.id===m.fromId,dst=r.id===m.toId;
  if(!src&&!dst)return '';
  const tone=m.self?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
+ if(r.craft&&!['port','arrival','refuge'].includes(landscape(m.phase))){
+  const arc='M-106 -8Q-110 18 0 18T106 -8';
+  return at(r.x,r.y+6,line(arc,white,8)+line(arc,tone,4)+
+    move(src?'emit':'arrive',at(0,7,line(arc,tone,3),1.15)));
+ }
  return at(r.x,r.y+8,oval(0,0,rx+7,ry+4,tone,'fill-opacity=".09" stroke="#fff" stroke-width="8"')+
  oval(0,0,rx+7,ry+4,'none','stroke="'+tone+'" stroke-width="5"')+
  move(src?'emit':'arrive',oval(0,0,rx+17,ry+11,'none','stroke="'+tone+'" stroke-width="5"')));
@@ -663,9 +873,10 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 function signalRoute(m){
  const cast=m.world.cast;
  const A=cast.find(r=>r.id===m.fromId),Z=cast.find(r=>r.id===m.toId);
- const middle=r=>[r.x,r.cy-(r.craft&&m.airborne?72:0)];
+ const middle=r=>[r.x,r.cy-(r.craft?72*m.level:0)];
  const a=middle(A),z=middle(Z),blocks=[];
  for(const r of cast){
+  if(r.indoor&&/操控员/.test(r.name))blocks.push([r.x-60,r.y-162,r.x+86,r.y-88]);
   const w=r.width/2+((r===A||r===Z)?46:28);
   blocks.push([r.x-w,r.ly-51,r.x+w,r.ly+(r.lead?81:51)]);
   // A path that approaches a person from behind must go around the face as well.
@@ -682,6 +893,8 @@ function signalRoute(m){
    blocks.push([r.x-d,r.y-(r.craft?(m.airborne?298:227):167*r.scale),r.x+d,r.y+11]);
   }
  }
+ const stationTop=Math.min(...cast.filter(r=>r.indoor).map(r=>r.y));
+ if(isFinite(stationTop))blocks.push([31,stationTop-219,195,stationTop-137]);
  const clear=(u,v)=>!blocks.some(box=>connects(u,v,box));
  let points=[a,z];
  if(!clear(a,z)){
@@ -741,15 +954,17 @@ function selfAction(r,m){
  if(r.craft && instrument(m.action)){
   return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73);
  }
- const x=r.craft?r.x+138:r.x+(r.x>540?-1:1)*94*r.scale,y=r.craft?r.cy+34:r.cy-61*r.scale;
+ const x=r.craft?r.x+138:r.indoor?r.x+136:r.x+(r.x>540?-1:1)*94*r.scale,y=r.craft?r.cy+34:r.cy-61*r.scale;
  return at(x,y,move('float',dot(0,4,35,'#8393ad',fade(.22))+dot(0,0,35,white,'stroke="'+teal+'" stroke-width="3"')+
   icon(m.action,teal)+move('cycle',line('M-41 0A41 41 0 0 1 30 -28',teal,4)+path('M25 -36L38 -20L18 -25Z',teal))));
 }
 function scene(m,mini){
  const world=m.world;
- if(!terrain.has(world))terrain.set(world,district(world));
+ if(!terrain.has(world))terrain.set(world,new Map());
+ const maps=terrain.get(world),land=landscape(m.phase);
+ if(!maps.has(land))maps.set(land,district(world,land));
  const roles=[...world.cast].sort((a,b)=>a.y-b.y);
- let output=terrain.get(world)+roles.map(r=>halo(r,m)).join('');
+ let output=maps.get(land)+sceneTitle(m,mini)+roles.map(r=>halo(r,m)).join('');
  for(const r of roles){
   const active=r.id===m.fromId||r.id===m.toId;
   const art=locationArt(r,m);
@@ -767,19 +982,32 @@ let serial=0;
 const renderCache=new WeakMap();
 function setFrame(ref,p){
  p=sat(p);const {m,groups,spin,bars,tracks}=ref, t=smooth((p-.07)/.84), turn=Math.sin(t*Math.PI), step=t*5*Math.PI;
- // A hover changes height slightly without lateral travel. Approach ends above the pad.
- let airP=m.airborne?1:0,dx=0;
+ // Interpolate between the two recorded poses, including on direct seek.
+ // The view tracks the fuselage along a route. Only a manoeuvre moves the ground.
+ let airP=m.level+(m.endLevel-m.level)*t,dx=0,scroll=0,cross=0;
  switch(m.action){
-  case 'lift':airP=m.title.startsWith('起飞至')?.75+.25*t:.75*t;break;
-  case 'land':airP=m.title==='执行一键降落'?1-.25*t:m.title==='下降至着陆点'?.44*(1-t):1-t;break;
-  case 'hover':airP=.64+.035*Math.sin(2*Math.PI*t);break;
-  case 'align':dx=(m.title==='对准着陆点'?-68:45)*(1-t);airP=m.title==='对准着陆点'?.58:.36;break;
-  case 'approach':airP=m.title==='下降至悬停点'?.58-.14*t:.75-.17*t;dx=m.title==='下降至悬停点'?0:-55*(1-t)**2;break;
-  case 'fly':airP=m.title.startsWith('加速爬升')?.51+.49*t:.89+.045*turn;dx=65*(t-.5);break;
+  case 'hover':airP+=.032*Math.sin(2*Math.PI*t);break;
+  case 'align':dx=(m.title==='对准着陆点'?-56:42)*(1-t);break;
+  case 'approach':dx=m.title==='下降至悬停点'?0:-50*(1-t)**2;break;
+  case 'fly':{
+   const ramp=m.phase==='climb'?t*t:t;
+   scroll=m.phase==='arrival'?0:148*(ramp-.5);
+   dx=-94*(ramp-.5);
+   airP+=.036*turn;
+   break;
+  }
+  case 'avoidLeft':case 'avoidRight':{
+   const side=m.action==='avoidLeft'?-1:1;
+   dx=side*104*turn;scroll=60*(t-.5);cross=side*71*t;break;
+  }
+  case 'land':if(m.phase==='emergency')dx=109*(1-t)**2;break;
  }
+
  for(let [e,key,base] of groups){
    let tr='',alpha=1;
    switch(key){
+    case 'groundScroll':tr='translate('+scroll+' '+(-scroll*.4+cross)+')';break;
+    case 'mist':tr='translate('+scroll*.48+' '+(-scroll*.19)+')';break;
     case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP)+') scale(.69)';break;
     case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+(.82-airP*.26)+')';alpha=1-airP*.54;break;
     case 'wash':tr='translate(0 '+24*t+')';alpha=turn;break;
@@ -828,13 +1056,13 @@ function setFrame(ref,p){
 }
 function render(svg,m,p,mini=false){
  if(!svg)return;
- if(!m){svg.replaceChildren();renderCache.delete(svg);['msg','from','to'].forEach(k=>delete svg.dataset[k]);return;}
+ if(!m){svg.replaceChildren();renderCache.delete(svg);['msg','from','to','phase'].forEach(k=>delete svg.dataset[k]);return;}
  let ref=renderCache.get(svg);
  if(!ref||ref.m!==m||ref.mini!==mini||!svg.firstChild){
   let id='ucm'+(++serial)+'_';
   svg.setAttribute('viewBox','0 0 1080 '+m.world.height);
   svg.setAttribute('preserveAspectRatio','xMidYMid meet');
-  svg.dataset.msg=m.num;svg.dataset.from=m.fromId;svg.dataset.to=m.toId;svg.setAttribute('role','img');svg.setAttribute('aria-label',m.tag+' '+m.title+' '+m.actors);
+  svg.dataset.phase=m.phase;svg.dataset.msg=m.num;svg.dataset.from=m.fromId;svg.dataset.to=m.toId;svg.setAttribute('role','img');svg.setAttribute('aria-label',m.tag+' '+m.title+' '+m.actors);
   svg.innerHTML=('<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+scene(m,mini)+'</g>').replaceAll('@',id);
   let all=s=>[...svg.querySelectorAll(s)];
   ref={m,mini,groups:all('[data-m]').map(e=>[e,e.dataset.m,(e.getAttribute('transform')||'')+' ']),spin:all('[data-spin]'),bars:all('[data-bar]'),tracks:all('[data-track]')};

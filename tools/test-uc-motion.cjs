@@ -100,3 +100,59 @@ for(const r of busy[0].world.cast) {
 }
 assert(busy[1].dash&&busy[0].fromId===busy[1].toId);
 console.log('UC transmission spacing tests passed');
+
+// A station is shared architecture, not an extra sequence lifeline.
+assert.equal(cast.find(r=>r.name==='操控员').indoor,true);
+assert.equal(cast.find(r=>r.name==='机队服务站').indoor,true);
+assert.equal(cast.find(r=>r.name==='乘员').indoor,undefined);
+assert.equal(position('F').x,position('O').x);
+assert.notEqual(position('F').y,position('O').y);
+const flightSteps=messages=>frames(['sequenceDiagram','actor O as 操控员','participant A as GAC-A6',...messages].join('\n'));
+const stages=flightSteps([
+ 'O->>A: 一键起飞指令信息','A->>A: 执行一键起飞','A->>A: 起飞至悬停高度',
+ 'A->>A: 加速爬升至巡航','A-->>O: 巡航状态与飞行阶段信息',
+ 'alt 改航','A->>A: 切换至备降飞行计划','A->>A: 执行备降',
+ 'else 原航路','A->>A: 跟踪航路点','end',
+ 'O->>A: 一键降落指令信息','A->>A: 执行一键降落','A->>A: 下降至着陆点',
+ 'A->>A: 触地','A-->>O: 状态反馈'
+]);
+assert.deepEqual(stages.map(m=>m.phase),['station','spool','takeoff','climb','cruise',
+ 'alternate','divert','cruise','cruise','final','final','landed','landed']);
+assert.equal(stages[0].endLevel,0);
+assert(stages[1].endLevel<stages[2].endLevel&&stages[2].endLevel<stages[3].endLevel);
+assert.equal(stages[4].level,stages[4].endLevel);
+assert.equal(stages[10].endLevel,stages[11].level);
+assert(stages[11].level>0&&!stages[12].airborne);
+const diversion=flightSteps(['O->>A: 指点备降指令','A->>A: 校验备降点条件',
+ 'A->>A: 切换至备降飞行计划','A->>A: 依据切换后的飞行计划引导航空器飞往备降点',
+ 'A->>A: 执行进近','A->>A: 执行着陆','A->>A: 触地','A->>A: 触地停稳']);
+assert.deepEqual(diversion.map(m=>m.phase),['select','select','alternate','divert','alternateFinal',
+ 'alternateFinal','alternateGround','alternateGround']);
+assert(diversion.slice(0,3).every(m=>m.level===1&&m.endLevel===1&&m.action!=='fly'));
+const emergency=flightSteps(['O->>A: 执行紧急着陆','A->>A: 执行紧急着陆（IF-01-01）',
+ 'A->>A: 接收迫降请求并停止执行当前飞行计划','A->>A: 执行紧急着陆','A-->>O: 着陆反馈']);
+assert.deepEqual(emergency.map(m=>m.endLevel),[1,1,1,0,0]);
+assert.equal(emergency[3].phase,'emergency');
+assert.equal(emergency[4].phase,'emergencyGround');
+const avoidance=flightSteps(['O->>A: 避让指令','alt 左','A->>A: 执行左管道避让',
+ 'else 右','A->>A: 执行右管道避让','else 等待','A->>A: 悬停等待','end','A->>A: 继续飞行']);
+assert.deepEqual(avoidance.map(m=>m.phase),['traffic','avoid','avoid','avoidHold','cruise']);
+assert.deepEqual(avoidance.slice(1,3).map(m=>m.action),['avoidLeft','avoidRight']);
+console.log('UC terminal and flight phase tests passed');
+
+const guided=flightSteps([
+ 'A->>A: 向自动飞行导引发出迫降导引请求',
+ 'A->>A: 根据迫降导引请求生成紧急着陆导引指令',
+ 'A->>A: 按紧急着陆导引指令调节推力大小',
+ 'A->>A: 按紧急着陆导引指令调节推力方向',
+ 'A->>A: 产生飞行所需推力','A->>A: 提供航空器接地或离地状态',
+ 'break 尚未确认接地','A->>A: 等待状态确认','end',
+ 'A->>A: 依据接地状态报告迫降着陆结果','A-->>O: 迫降状态'
+]);
+assert.equal(stages[1].endLevel,0);
+assert.equal(stages[2].level,0);
+assert.deepEqual(guided.slice(0,2).map(m=>m.endLevel),[1,1]);
+assert(guided.slice(2,5).every(m=>m.level>m.endLevel&&m.endLevel>0));
+assert(guided.slice(5,7).every(m=>m.airborne&&m.phase==='emergency'));
+assert(guided.slice(7).every(m=>!m.airborne&&m.phase==='emergencyGround'));
+console.log('Separate takeoff and emergency guidance steps passed');
