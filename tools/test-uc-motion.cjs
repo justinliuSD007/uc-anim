@@ -194,3 +194,77 @@ assert.deepEqual(UCMotion.route(body,1),{i:2});
 assert.deepEqual(UCMotion.route(body,2),{ask:2});
 assert.deepEqual(UCMotion.route(body,3),{halt:2});
 console.log('Combined fragment structure and playback tests passed');
+
+const timedCase=scenario(['A->>A: 观察','A->>A: 核对全部可用条件并反馈结果',
+ 'opt 条件变化','A->>A: 观察','A->>A: 观察','end','B-->>A: 回执']);
+const timedRows=UCMotion.plan(timedCase);
+const [short,long,inside,repeat,reply]=timedRows.map(UCMotion.timing);
+assert(long.total>short.total && inside.total>repeat.total);
+assert.equal(short.total,repeat.total);
+assert.equal(timedRows[4].dash,true);
+for (const row of timedRows) {
+ const {lead,act,hold,total}=UCMotion.timing(row);
+ assert(lead>800 && act>=2000 && hold>=1000);
+ assert.equal(total,lead+act+hold);
+ assert.equal(UCMotion.pose(row,lead/total/2),0);
+ assert(Math.abs(UCMotion.pose(row,(lead+act/2)/total)-.5)<1e-6);
+ assert.equal(UCMotion.pose(row,1-hold/total/2),1);
+}
+timedCase.i=4;
+timedCase.speed=2;
+assert.equal(UCMotion.stepMS(timedCase),reply.total/2);
+assert.deepEqual(UCMotion.route(timedCase,3),{i:4});
+assert.deepEqual(timedRows.map(m=>m.num),[1,2,3,4,5]);
+console.log('Reading time, cue phases, speed and source numbering passed');
+
+// The landing position after a jump may close several unvisited fragments.
+const skipNested=scenario(['A->>A: 开始','opt 需要处理','A->>B: 请求',
+ 'break 处理失败','Note over A: 终止','end','end','A->>A: 汇合']);
+assert.deepEqual(UCMotion.route(skipNested,-1,{id:0,skip:true}),{i:2});
+assert.deepEqual(UCMotion.route(skipNested,1),{ask:1});
+assert.deepEqual(UCMotion.route(skipNested,-1,{id:1,index:0}),{halt:1});
+assert.deepEqual(UCMotion.route(skipNested,-1,{id:1,skip:true}),{i:2});
+const branchExit=scenario(['alt 路径一','A->>A: 独立处理','else 路径二',
+ 'Note over A: 已处理','else 路径三','break 需要中止','B->>A: 中断','end','end',
+ 'opt 可选检查','A->>A: 核对','end','A->>B: 共同后继']);
+assert.deepEqual(UCMotion.route(branchExit,0),{ask:2});
+assert.deepEqual(UCMotion.route(branchExit,-1,{id:0,index:1}),{ask:2});
+assert.deepEqual(UCMotion.route(branchExit,-1,{id:0,index:2}),{ask:1});
+assert.deepEqual(UCMotion.route(branchExit,1),{halt:1});
+const outer=scenario(['break 中断','opt 可选','break 内层','Note over A: 说明',
+ 'end','end','end','A->>B: 后续']);
+assert.deepEqual(UCMotion.route(outer,-1,{id:1,skip:true}),{halt:0});
+assert.deepEqual(UCMotion.route(outer,-1,{id:0,skip:true}),{i:0});
+const last=scenario(['A->>A: 核对','break 不符','Note over A: 未通过','end']);
+last.i=0;
+assert.equal(UCMotion.atEnd(last),false);
+assert.deepEqual(UCMotion.route(last,0),{ask:0});
+assert.deepEqual(UCMotion.route(last,-1,{id:0,skip:true}),{end:true});
+console.log('Skipped nested breaks, note-only choices and terminal decisions passed');
+
+const semantic=UCMotion.plan(scenario(['A->>B: 查看（ACT-01-01）',
+ 'B-)A: 状态（IF-01-01）','B-->>A: 状态（IF-01-01）','B--)A: 状态（IF-01-01）',
+ 'A-xB: 信息','B--xA: 回复','A->>A: 自检（ACT-01-02）']));
+assert.deepEqual(semantic.map(s=>s.status),['执行动作','异步发送','答复','异步答复','未送达','答复未送达','']);
+assert.deepEqual(semantic.filter(s=>s.lost).map(s=>s.num),[5,6]);
+assert.deepEqual(semantic.filter(s=>s.directed).map(s=>s.num),[1]);
+assert.notEqual(semantic[0].action,'send');
+assert.deepEqual(semantic.map(s=>s.sourceRow),[4,5,6,7,8,9,10]);
+
+// Render the scroll window without a browser, including pinned continuations.
+const guardText='甲乙双方在指定工作范围内均已完成所有前置准备并确认继续执行的条件已满足';
+const noteText='各方均保留原有结果并按既定次序进入后续流程，等待新一轮指令确认后再继续执行。';
+const folded=scenario(['opt '+guardText,...Array(8).fill('A->>B: 通知'),
+ 'break '+guardText,'Note over A: '+noteText,'end','end','A->>A: 结束']);
+const svg={dataset:{},parentElement:{clientWidth:410},setAttribute(){}};
+const unwrap=()=>svg.innerHTML.replace(/<title>.*?<\/title>/g,'').replace(/<[^>]*>/g,'');
+folded.i=7;
+const display=UCMotion.diagram(svg,folded,360,()=>{});
+assert(display.visible.some(t=>t.pinned));
+assert(display.visible.some(t=>t.i===7));
+assert(unwrap().includes(guardText));
+folded.off=folded.blocks[1].arms[0].head;
+UCMotion.diagram(svg,folded,490,()=>{});
+assert(unwrap().includes(noteText));
+assert(!unwrap().includes('…'));
+console.log('Per-message semantics, wrapped notes and pinned guards passed');

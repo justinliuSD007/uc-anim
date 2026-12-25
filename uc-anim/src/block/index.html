@@ -107,7 +107,7 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
-    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.3</span>
+    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.4</span>
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
@@ -151,7 +151,7 @@
 <script src="./data/ucs.js"></script>
 <script>
 /* BEGIN UC-MOTION · generated from tools/uc-motion.js */
-/* GOVY · UC 场景分镜 / 1.2.0
+/* GOVY · UC 场景分镜 / 1.2.4
  * 输入仅为时序解析结果。图形和插值复用同一组定义，不请求网络或写入业务数据。
  * 每个消息箭头对应一个分镜，分支和注释随消息显示。示意图不替代实物或设计定义。
  */
@@ -412,7 +412,9 @@ function interpret(m){
  if(/链路|同步|网络|通道状态|连接|接入|信号/.test(t))return 'link';
  if(/显示|传递|操作界面|屏幕|指令|解锁|控制|操纵/.test(t))return 'panel';
  if(/记录|存档|上传|数据|日志|登记|任务|申报|报告/.test(t))return 'file';
- return own?'work':'send';
+ if(m.directed&&/耳机/.test(t))return 'headset';
+ if(m.directed&&/引导|辅助/.test(t))return 'assist';
+ return own||m.directed?'work':'send';
 }
 // Only a message arrow advances the animation. Keep the surrounding source structure
 // as context on the actual message occurrence, including repeated ACT and IF codes.
@@ -464,7 +466,7 @@ function timeline(raw,source=''){
    const n=frames.length,parents=active();
    const frame={...st,num:st.num??n+1,sourceRow:messageLines[n]||0,scope:scope(),notes:owner.pending,
     path:parents.map(a=>a.id+'-'+a.index),
-    conditions:parents.map(({type,kind,guard,id,index})=>({type,kind,guard,id,index}))};
+    conditions:parents.map(({type,kind,guard,id,index,start})=>({type,kind,guard,id,index,start}))};
    owner.pending=[];frames.push(frame);previous=frame;
    offset.push(track.length);track.push({i:n,parents});
   }else if(st.kind==='note'){
@@ -593,7 +595,13 @@ function plan(s){
    arrow:st.arrow||"->>",dash:!!st.dashed,reverse:!self&&ord.get(st.frm)>ord.get(st.to),sourceRow:st.sourceRow||0,
    context:st.scope||'',conditions:st.conditions||[],notes:st.notes||[],fromId:st.frm,toId:st.to,
    color:st.code?.startsWith('ACT')?G:B};
-  m.action=interpret(m);return m;
+  // These are properties of this occurrence, never of a shared IF identifier.
+  m.lost=m.arrow.endsWith('x');
+  m.directed=!self&&!m.lost&&tag.startsWith('ACT-');
+  m.status=m.lost?(m.dash?'答复未送达':'未送达'):m.directed?'执行动作':
+   m.arrow.endsWith(')')?(m.dash?'异步答复':'异步发送'):m.dash?'答复':'';
+  m.action=m.lost?'send':interpret(m);
+  return m;
  });
  // Never carry a potential outcome from an optional/alternative path into its sibling.
  const boardAt=rows.findIndex(m=>m.action==='board'),exitAt=rows.findIndex(m=>m.action==='exit');
@@ -618,6 +626,8 @@ function caption(m){
  return [m.context,...m.notes.map(n=>(n.scope&&n.scope!==m.context?n.scope+' · ':'')+'注　'+n.text)].filter(Boolean).join('　');
 }
 function direction(m){
+ if(m.lost)return m.from+' ⇢ '+m.to+'（'+m.status+'）';
+ if(m.directed)return m.from+' 执行 · 对象 '+m.to;
  return m.self?m.from+' ↺':m.reverse?m.to+' ← '+m.from:m.from+' → '+m.to;
 }
 
@@ -626,25 +636,66 @@ function direction(m){
 // The selected arrow can be reached directly even before continuous playback begins.
 // Window over condition rows and arrows together. Keep the enclosing
 // conditions at the top of the viewport when their original tabs scroll away.
-function fragmentLayout(state,top,H,row){
+// The same text metrics drive scrolling, pinned headers and the SVG itself.
+// Grouping ASCII identifiers avoids breaking a UC reference between lines.
+const fragmentMetrics=new WeakMap();
+function measureConditions(state,W,widthOf){
+ const {track,blocks}=structure(state);
+ const saved=fragmentMetrics.get(track);
+ if(saved?.width===W)return saved;
+ function wrap(text,limit){
+  if(!text)return [];
+  const lines=[];let line='';
+  const add=word=>{
+   if(line&&widthOf(line+word)>limit){
+    const last=[...line].at(-1);
+    const tail=/^[，。；：、）】\]]/.test(word)||/[（【\[]$/.test(line)?last:'';
+    lines.push(tail?line.slice(0,-tail.length):line);line=tail;
+   }
+   line+=word;
+  };
+  for(const token of text.match(/[A-Za-z0-9_-]+|[\s\S]/gu)||[]){
+   if(widthOf(token)>limit){for(const ch of token)add(ch)}
+   else add(token);
+  }
+  if(line)lines.push(line);
+  return lines;
+ }
+ const sizes=new Map();
+ for(const g of blocks){
+  const inset=3+g.depth*6,tab=Math.max(61,g.type.length*10+23);
+  const room=W-2*inset-tab-13;
+  for(const arm of g.arms){
+   const title=guardLabel(arm),limit=Math.max(48,room-107);
+   const z=widthOf(title)*14.6<=limit?Math.min(16,limit/Math.max(1,widthOf(title))):15;
+   const guards=wrap(title,limit/z+.001);
+   const notes=wrap(arm.notes.join('　'),Math.max(4,(room-27)/13.6));
+   const extra=(guards.length-1)*20;
+   sizes.set(arm,{guards,notes,z,extra,pin:26+extra,
+    height:32+extra+(notes.length?notes.length*18+4:0)});
+  }
+ }
+ const pins=t=>t.parents.reduce((h,a)=>h+sizes.get(a).pin,0);
+ let minRoom=0;
+ for(const t of track)minRoom=Math.max(minRoom,pins(t)+(t.arm?sizes.get(t.arm).height:0));
+ const result={width:W,sizes,pins,minRoom};
+ fragmentMetrics.set(track,result);
+ return result;
+}
+function fragmentLayout(state,top,H,row,metrics){
  const {track,offset,blocks}=structure(state),room=H-top-9;
  const count=track.length,at=offset[state.i]??0;
- const height=t=>t.arm?(t.arm.notes.length?54:32):row;
- function pins(i){
-  const chain=track[i]?.parents||[];
-  const budget=Math.max(0,Math.floor((room-height(track[i]||{}))/26));
-  return chain.slice(Math.max(0,chain.length-budget));
- }
+ const height=t=>t.arm?metrics.sizes.get(t.arm).height:row;
  const sizes=track.map(t=>height(t)+3*(t.close?.length||0));
  let max=count-1,sum=0;
  for(let i=count-1;i>=0;i--){
-  sum+=sizes[i];if(sum+26*pins(i).length>room&&i<count-1)break;
+  sum+=sizes[i];if(sum+metrics.pins(track[i])>room&&i<count-1)break;
   max=i;
  }
  max=Math.max(0,max);
  let auto=Math.min(at,max);sum=sizes[at]||0;
  for(let i=at-1;i>=0;i--){
-  const need=sum+sizes[i]+26*pins(i).length;
+  const need=sum+sizes[i]+metrics.pins(track[i]);
   if(need>room||need>room*.59+row*.5&&i<auto)break;
   sum+=sizes[i];auto=Math.min(i,max);
  }
@@ -656,7 +707,7 @@ function fragmentLayout(state,top,H,row){
   let used=0;
   for(let j=g.after-1;j>=earliest;j--){
    used+=sizes[j];if(used>room)break;
-   if(j<=head&&used+26*pins(j).length<=room){
+   if(j<=head&&used+metrics.pins(track[j])<=room){
     auto=Math.min(j,max);
     if(g.type==='alt'&&g.arms.length>1)break;
    }
@@ -664,8 +715,9 @@ function fragmentLayout(state,top,H,row){
  }
  const first=Math.max(0,Math.min(max,Math.round(state.off??auto)));
  const visible=[];let y=top;
- for(const arm of pins(first)){
-  visible.push({arm,y,h:26,pinned:true});y+=26;
+ for(const arm of track[first]?.parents||[]){
+  const h=metrics.sizes.get(arm).pin;
+  visible.push({arm,y,h,pinned:true});y+=h;
  }
  let stop=first;
  for(;stop<count;stop++){
@@ -675,12 +727,15 @@ function fragmentLayout(state,top,H,row){
  }
  state.lastOff=first;state.scrollLimit=max;
  state.rowsVisible=visible.filter(t=>t.i!=null).length;
- return {visible,blocks,track,first,stop,auto,max,capacity:state.rowsVisible};
+ return {visible,blocks,track,first,stop,auto,max,metrics,capacity:state.rowsVisible};
 }
 // SysML combined fragments. One operator tab per frame, not per operand.
 // The watermark for a continuation is a viewport cue, not a source event.
 function drawFragments(view,W,H,cur,widthOf){
  const {visible,blocks,stop}=view;
+ const multiline=(lines,x,y,size,dy,color,weight)=>
+  '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" font-weight="'+weight+'" text-anchor="start">'+
+   lines.map((s,i)=>'<tspan x="'+x+'" dy="'+(i?dy:0)+'">'+safe(s)+'</tspan>').join('')+'</text>';
  const spans=new Map();
  for(const t of visible){
   for(const a of [...(t.parents||[]),...(t.arm?[t.arm]:[])]){
@@ -706,12 +761,9 @@ function drawFragments(view,W,H,cur,widthOf){
    const hot=cur>=a.start&&cur<a.stop,header=t===first;
    const y=t.y,hh=t.pinned?25:28,base=y+hh/2+5.7;
    const tab=g.type,tw=Math.max(61,tab.length*10+23);
-   const info=a.notes.join('　'),guard=guardLabel(a);
-   const width=r-x-tw-107;
-   const trim=(str,n)=>widthOf(str)<=n?str:[...str].slice(0,Math.max(3,Math.floor(n)-1)).join('')+'…';
-   const name=widthOf(guard)*14.6<=width?guard:'['+trim(guard.slice(1,-1),width/14.6-2)+']';
-   const z=Math.min(16,width/Math.max(widthOf(name),1));
-   const gx=x+tw+13,gw=widthOf(name)*z+14;
+   const info=a.notes.join('　');
+   const {guards,notes,z,extra}=view.metrics.sizes.get(a);
+   const gx=x+tw+13,gw=Math.max(...guards.map(widthOf))*z+14;
    const range=(t.pinned||header&&a.index?'续　':'')+rangeOf(a);
    const title=controlTitle(a)+'　'+rangeOf(a)+(info?'　'+info:'');
    out+='<g role="button" tabindex="0" style="cursor:pointer" data-condition="'+a.id+'" data-arm="'+a.index+'" data-type="'+a.kind+'" aria-label="'+safe(title)+'"><title>'+safe(title)+'</title>';
@@ -721,16 +773,15 @@ function drawFragments(view,W,H,cur,widthOf){
    }else{
     out+=line('M'+x+' '+y+'H'+r,frame,1.45,'stroke-dasharray="8 5"');
    }
-   out+=rect(gx-7,base-16,gw,21,4,hot?pale:white,'opacity=".97"')+
-    label(gx,base,name,z,hot?ink:'#263751',hot?700:600,'start')+
+   out+=rect(gx-7,base-16,gw,21+extra,4,hot?pale:white,'opacity=".97"')+
+    multiline(guards,gx,base,z,20,hot?ink:'#263751',hot?700:600)+
     rect(r-91,base-15,86,18,4,white,fade(.92))+
     label(r-8,base-1,range,12.7,hot?ink:'#657592',550,'end');
    if(info&&!t.pinned){
-    const len=(r-gx-26)/13.6,short=trim(info,len);
-    const end=gx+Math.min(r-gx-13,widthOf(short)*13.6+14);
-    out+=path('M'+gx+' '+(y+28)+'H'+(end-7)+'l7 7v15H'+gx+'Z','#fff9e9','#dec894',1)+
-      line('M'+(end-7)+' '+(y+28)+'v7h7','#dec894',1)+
-      label(gx+5,y+44,short,13.2,'#725527',500,'start');
+    const ny=y+28+extra,end=gx+Math.max(...notes.map(widthOf))*13.6+14;
+    out+=path('M'+gx+' '+ny+'H'+(end-7)+'l7 7v'+(notes.length*18-3)+'H'+gx+'Z','#fff9e9','#dec894',1)+
+      line('M'+(end-7)+' '+ny+'v7h7','#dec894',1)+
+      multiline(notes,gx+5,ny+16,13.2,18,'#725527',500);
    }
    out+=rect(x,y,r-x,t.h,0,'transparent')+'</g>';
   }
@@ -743,12 +794,13 @@ function diagram(svg,state,height,onPick,{width=780,row=46,top=93}={}){
  const parts=state.parts,frames=plan(state),N=parts.length;
  const physical=svg.parentElement?.clientWidth||width;
  const W=Math.min(width,Math.max(486,Math.min(722,78*N+72),Math.round(physical*1.19)));
- const H=Math.max(top+row+18+26*structure(state).blocks.reduce((d,g)=>Math.max(d,g.depth+1),0),height*W/width);
- const cur=state.i,view=fragmentLayout(state,top,H,row);
+ const widthOf=t=>[...t].reduce((a,c)=>a+(c.charCodeAt(0)<128?.57:1),0);
+ const metrics=measureConditions(state,W,widthOf);
+ const H=Math.max(top+row+18+metrics.minRoom,height*W/width);
+ const cur=state.i,view=fragmentLayout(state,top,H,row,metrics);
  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.dataset.current=String(cur);
  svg.setAttribute('aria-label','时序图，消息 '+(frames.length?cur+1:0)+' / '+frames.length);
  const x0=48,slot=(W-x0-18)/Math.max(1,N),X=new Map(parts.map((p,i)=>[p.alias,x0+slot*(i+.5)]));
- const widthOf=t=>[...t].reduce((a,c)=>a+(c.charCodeAt(0)<128?.57:1),0);
  const fit=(x,y,t,z,c,b,w)=>label(x,y,t,Math.min(z,w/Math.max(1,widthOf(t))),c,b);
  let out=rect(0,0,W,H,0,white),m=frames[cur];
  const colors=[['#f3f5fd','#dee4f9'],['#f7f8fc','#e8ecf6'],['#edf7f6','#d4ece9']];
@@ -820,6 +872,10 @@ function icon(action,c=B){
  case 'panel':return rect(-24,-19,48,33,4,c)+line('M-9 21H9M0 14V20',c,4)+line('M-17 -2H-8L-4 -10L3 7L7 -2H17','#85efec',2.8);
  case 'review':return dot(-4,-5,15,'#ecf4ff','stroke="'+c+'" stroke-width="4"')+line('M7 7L21 21',c,6)+line('M-12 -5H3',c,2);
  case 'send':return rect(-24,-16,48,32,4,c)+line('M-21 -12L0 3L21 -12',white,3);
+ case 'headset':return line('M-19 8V-2a19 19 0 0 1 38 0V8',c,4)+
+  rect(-23,0,11,20,4,c)+rect(12,0,11,20,4,c);
+ case 'assist':return dot(-12,-14,6,c)+line('M-12 -2V7L-19 21M-12 7L-4 20M-21 7L-14 -3L-4 2L2 -4',c,5)+
+  line('M4 -10H23M15 -18L23 -10L15 -2',c,4);
  case 'work':return line('M-18 -3A18 18 0 0 1 14 -12L21 -2M18 4A18 18 0 0 1 -15 11L-21 3',c,4)+path('M7 -3L23 0L22 -15ZM-6 4L-23 1L-22 15Z',c);
  default:return rect(-17,-23,34,46,4,white,'stroke="'+c+'" stroke-width="2.5"')+rep(4,i=>line('M-10 '+(-13+8*i)+'h'+(i===3?12:20),i===0?M:c,2.4));
  }
@@ -847,6 +903,76 @@ function instrument(a){
  return null;
 }
 
+
+/* One clock for the caption, action and dwell. p is elapsed time, never a
+   message index. The pose interpolator only sees the action interval. */
+const timings=new WeakMap();
+function timing(m){
+ let v=timings.get(m);
+ if(v)return v;
+ const units=text=>[...text].reduce((a,c)=>a+(/[ -~]/.test(c)?.55:1),0);
+ const words=units(m.title)+(m.self?0:3);
+ // Charge for new guards once, not on every arrow inside a long fragment.
+ const guard=(m.conditions||[]).filter(a=>a.start===m.i).reduce((n,a)=>n+units(a.guard||''),0);
+ const extra=Math.min(1800,Math.round(65*(guard+units((m.notes||[]).map(n=>n.text).join('')))));
+ const lead=850+Math.min(1950,Math.round(words*74))+Math.round(extra*.5);
+ const act=m.self?(flightActs.has(m.action)||['board','exit'].includes(m.action)?2650:2100):2350;
+ const hold=1100+Math.min(1450,Math.round(words*48))+Math.floor(extra*.5);
+ v={lead,act,hold,total:lead+act+hold};timings.set(m,v);return v;
+}
+function pose(m,p){
+ const t=timing(m);
+ return sat((p*t.total-t.lead)/t.act);
+}
+function stepMS(state){
+ return timing(plan(state)[state.i]).total/(state.speed||1);
+}
+function holdControl(parent,state){
+ const box=document.createElement('label');
+ box.className='um-hold';
+ box.title='播完当前动作后停留。点击播放下一步时，按已选分支继续。';
+ box.innerHTML='<input type="checkbox"><span>每步暂停</span>';
+ const check=box.firstChild;
+ check.checked=!!state.hold;
+ check.onchange=()=>{state.hold=check.checked};
+ parent.append(box);
+}
+const lowerThirds=new WeakMap();
+function present(svg,m,p){
+ // Keep the reading position fixed across steps, outside the SVG artwork.
+ // Time, badge, and text always reference the same parsed message.
+ let ui=lowerThirds.get(svg);
+ if(!ui){
+  style();
+  const box=document.createElement('div');
+  box.className='um-cue';
+  box.innerHTML='<div class="um-copy" role="status" aria-atomic="true"><b class="um-number"></b><div class="um-line"><div class="um-speakers"><div class="um-who"><span></span><i aria-hidden="true"></i><span></span></div><strong class="um-status"></strong></div><div class="um-say"></div></div></div><div class="um-meter"><i></i></div>';
+  svg.after(box);
+  const [src,dst]=box.querySelectorAll('.um-who span');
+  ui={box,src,dst,arrow:box.querySelector('.um-who i'),num:box.querySelector('.um-number'),title:box.querySelector('.um-say'),bar:box.querySelector('.um-meter i')};
+  ui.status=box.querySelector('.um-status');
+  lowerThirds.set(svg,ui);
+ }
+ if(ui.m!==m){
+  ui.m=m;ui.box.dataset.message=m.num;
+  ui.box.classList.toggle('um-own',m.self);
+  ui.box.classList.toggle('um-back',!m.self&&m.reverse);
+  ui.num.textContent=m.num;ui.num.setAttribute('aria-label','第 '+m.num+' 步');
+  ui.title.textContent=m.title;ui.src.textContent=m.from;
+  ui.dst.textContent=m.self?'':m.to;
+  ui.arrow.classList.toggle('um-dash',m.dash);
+  ui.box.dataset.arrow=m.arrow;
+  ui.box.classList.toggle('um-lost',m.lost);
+  ui.box.classList.toggle('um-directed',m.directed);
+  ui.status.textContent=m.status;
+  ui.box.scrollTop=0;
+ }
+ const q=pose(m,p);
+ const phase=q===0?'read':q===1?'hold':'act';
+ if(phase!==ui.phase){ui.phase=phase;ui.box.dataset.phase=phase}
+ ui.bar.style.transform='scaleX('+sat(p)+')';
+ render(svg,m,q);
+}
 
 const flightActs=new Set(['lift','prepareLift','decelerate','land','contact','avoidLeft','avoidRight','fly','thrust','rotorCheck','hover','align','approach']);
 // One floor plan per UC, independent of the current message and of play order.
@@ -1134,7 +1260,7 @@ function crew(role,busy){
 }
 
 function locationArt(r,m){
- const active=r.id===m.fromId||r.id===m.toId;
+ const active=r.id===m.fromId||(!m.lost&&r.id===m.toId);
  const act=active?m.action:'', role=r.name;
  if(r.craft){
   const flying=flightActs.has(act)?act!=='rotorCheck':m.airborne;
@@ -1157,33 +1283,40 @@ function locationArt(r,m){
 }
 function roleCaption(r,m,mini){
  const src=r.id===m.fromId,dst=r.id===m.toId,active=src||dst;
- const tone=active?(m.self?teal:src?B:M):N;
+ const tone=active?(m.directed||m.self?teal:src?B:m.lost?'#a03a46':M):N;
  const w=r.width,h=43;
  if(mini)return '';
- const tag=r.reference?'参照':!active?'':m.self?'':src?'发':'收';
- const x=r.x, y=r.ly;
+ const tag=r.reference?'参照':!active||m.self?'':m.directed?(src?'执行':'对象'):
+  m.lost?(src?'发':'目标'):src?'发':'收';
+ const pin=src?54:0;
  const l=tag?tag.length*23+12:0;
  const total=w+(r.reference?0:l);
+ const half=(total+pin)/2;
+ const x=Math.min(1074-half,Math.max(half+6,r.x)),y=r.ly;
  const pt=Math.min(25,(w-24-(r.reference?64:0))/[...r.name].reduce((k,c)=>k+(/[ -~]/.test(c)?.61:1),0));
  const plate=rect(-total/2,-h/2+3,total,h,10,'#6c85ac',fade(.2))+
  rect(-total/2,-h/2,total,h,10,active?tone:white,'stroke="'+(active?tone:'#c5d3eb')+'" stroke-width="2"')+
  label(-l/2,8.5,r.name,pt,active?white:tone,650).replaceAll('@','&#64;')+
  (tag?line('M'+(total/2-l-5)+' -12v24',active?'#ffffff88':'#ced8e9',1.8)+label(total/2-l/2-2,7.5,tag,20,active?white:muted,600):'');
  const lead=r.lead?rect(-56,20,112,32,7,'#e6e7ff','stroke="#c4cbfa" stroke-width="1.5"')+label(0,43,'主执行者',21,B,650):'';
- return at(x,y,lead+plate,1,'data-caption="'+safe(r.id||'reference').replaceAll('@','&#64;')+'"');
+ const badge=!src?'':at(-total/2-1,0,dot(0,0,25,M,'stroke="white" stroke-width="3"')+
+   label(0,m.num>=100?7:9,m.num,m.num>=100?21:26,white,700),1,'data-step-pin="'+m.num+'"');
+ return at(x,y,lead+at(pin/2,0,plate)+badge,1,'data-caption="'+safe(r.id||'reference').replaceAll('@','&#64;')+'"');
 }
 function halo(r,m){
  const src=r.id===m.fromId,dst=r.id===m.toId;
  if(!src&&!dst)return '';
- const tone=m.self?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
+ if(dst&&m.lost)return '';
+ const tone=m.self||m.directed?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
+ const pulse=shape=>dst&&m.directed?'':move(src?'emit':'arrive',shape);
  if(r.craft&&!['port','arrival','refuge'].includes(landscape(m.phase))){
   const arc='M-106 -8Q-110 18 0 18T106 -8';
   return at(r.x,r.y+6,line(arc,white,8)+line(arc,tone,4)+
-    move(src?'emit':'arrive',at(0,7,line(arc,tone,3),1.15)));
+    pulse(at(0,7,line(arc,tone,3),1.15)));
  }
  return at(r.x,r.y+8,oval(0,0,rx+7,ry+4,tone,'fill-opacity=".09" stroke="#fff" stroke-width="8"')+
  oval(0,0,rx+7,ry+4,'none','stroke="'+tone+'" stroke-width="5"')+
- move(src?'emit':'arrive',oval(0,0,rx+17,ry+11,'none','stroke="'+tone+'" stroke-width="5"')));
+ pulse(oval(0,0,rx+17,ry+11,'none','stroke="'+tone+'" stroke-width="5"')));
 }
 // Route only the current exchange. Inflate the printed labels as obstacles and
 // use a visibility graph so a transfer never looks like a stop at a third actor.
@@ -1206,7 +1339,7 @@ function signalRoute(m){
  const a=middle(A),z=middle(Z),blocks=[];
  for(const r of cast){
   if(r.indoor&&/操控员/.test(r.name))blocks.push([r.x-60,r.y-162,r.x+86,r.y-88]);
-  const w=r.width/2+((r===A||r===Z)?46:28);
+  const w=r.width/2+(r===A?69:r===Z?46:28)+((m.directed||m.lost)&&(r===A||r===Z)?12:0);
   blocks.push([r.x-w,r.ly-51,r.x+w,r.ly+(r.lead?81:51)]);
   // A path that approaches a person from behind must go around the face as well.
   if(/乘员|地勤|维修员|维修主管|飞行主管|应急/.test(r.name)){
@@ -1251,7 +1384,7 @@ function signalRoute(m){
   const p=points[i],q=points[j],d=dist(p,q)||1;
   // End the shaft at the visible object, not at the outside of its halo.
   const inset=r.craft?53:/乘员|地勤|维修员|主管/.test(r.name)?28:54*r.scale;
-  const cut=Math.min(d*.23,inset);
+  const cut=m.lost&&r===Z?Math.min(d*.43,inset+38):Math.min(d*.23,inset);
   return [p[0]+(q[0]-p[0])*cut/d,p[1]+(q[1]-p[1])*cut/d];
  }
  points[0]=trim(0,1,A);
@@ -1271,15 +1404,21 @@ const routes=new WeakMap(),terrain=new WeakMap();
 function exchange(m,mini){
  let route=routes.get(m);
  if(!route){route=signalRoute(m);routes.set(m,route)}
- const {d,start,end,angle}=route, c=m.color===G?teal:B;
+ const {d,start,end,angle}=route, c=m.lost?'#b84050':m.color===G?teal:B;
  return line(d,white,mini?17:11,'opacity=".95"')+
   line(d,c,mini?10:5.4,'data-trace="1" '+(m.dash?'stroke-dasharray="12 13"':''))+
   at(...start,dot(0,0,7.5,c,'stroke="#fff" stroke-width="3"'))+
-  move('courier',dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49)))+
+  (m.directed?'':move('courier',dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49))))+
   group('translate('+end.join(' ')+') rotate('+angle+')',m.arrow.endsWith('x')?line('M-10 -10L10 10M-10 10L10 -10',c,6):
    m.arrow.endsWith(')')?line('M-18 -10L4 0L-18 10',c,5):m.arrow.endsWith('>>')?path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3):'');
 }
 function selfAction(r,m){
+ if(m.action==='avoidLeft'||m.action==='avoidRight'){
+  // Lateral motion cue at the aircraft, never an arrow between actors.
+  const side=m.action==='avoidLeft'?-1:1;
+  return at(r.x,r.y-12,group('scale('+side+' 1)',rep(3,i=>at(62+i*31,0,
+    move('veer'+i,line('M-8 -13L5 0L-8 13',white,14)+line('M-8 -13L5 0L-8 13',teal,8))))));
+ }
  if(flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
  if(r.craft && instrument(m.action)){
   return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73);
@@ -1296,14 +1435,15 @@ function scene(m,mini){
  const roles=[...world.cast].sort((a,b)=>a.y-b.y);
  let output=maps.get(land)+sceneTitle(m,mini)+roles.map(r=>halo(r,m)).join('');
  for(const r of roles){
-  const active=r.id===m.fromId||r.id===m.toId;
+  const active=r.id===m.fromId||(!m.lost&&r.id===m.toId);
   const art=locationArt(r,m);
-  const state=active?(m.self?'self':r.id===m.fromId?'from':'to'):'idle';
-  const frozen=!active&&!r.craft?art.replace(/data-m="[^"]+"/g,''):art;
+  const state=active?(m.self?'self':r.id===m.fromId?'from':m.directed?'object':'to'):'idle';
+  const frozen=(!active||state==='object')&&!r.craft?art.replace(/data-m="[^"]+"/g,''):art;
   output+=at(r.x,r.y,frozen,r.scale,'data-role="'+safe(r.id||'reference').replaceAll('@','&#64;')+'" data-state="'+state+'" opacity="'+(r.reference?.48:active||r.craft?1:.85)+'"');
  }
  const actor=roles.find(r=>r.id===m.fromId);
- output+=m.self?selfAction(actor,m):exchange(m,mini);
+ if(!m.self)output+=exchange(m,mini);
+ if(m.self||m.directed)output+=selfAction(actor,m);
  return output+roles.map(r=>roleCaption(r,m,mini)).join('');
 }
 
@@ -1345,7 +1485,8 @@ function setFrame(ref,p){
     case 'cycle':tr='rotate('+(t*315)+')';break;
     case 'courier':{
      const pt=ref.trace.getPointAtLength(ref.distance*(.06+.85*t));
-     tr='translate('+pt.x+' '+pt.y+') scale('+(.56+.44*turn)+')';alpha=.09+.91*Math.min(1,turn*3);break;
+     tr='translate('+pt.x+' '+pt.y+') scale('+(.56+.44*turn)+')';
+     alpha=m.lost?sat((.9-t)*6):.09+.91*Math.min(1,turn*3);break;
     }
     case 'walker':{
      const r=m.world.cast.find(r=>r.id===m.fromId);
@@ -1367,6 +1508,7 @@ function setFrame(ref,p){
     case 'beacon':alpha=.25+.75*Math.abs(Math.cos(2*Math.PI*t));break;
     case 'emit':case 'arrive':alpha=m.self?.18+.76*turn:key==='emit'?Math.max(0,.95-t*1.75):sat(2*t-1);break;
     default:{
+     if(key.startsWith('veer'))alpha=.28+.72*sat(4*t-Number(key.slice(4)));
      if(key.startsWith('zone'))alpha=.05+.5*Math.max(0,1-Math.abs(Number(key.slice(4))-t*5));
      const phase=Math.sin(step)*(key.endsWith('-1')?-1:1);
      if(key.startsWith('arm'))tr='rotate('+(phase*22)+')';
@@ -1407,16 +1549,21 @@ function render(svg,m,p,mini=false){
 function route(state,from,choice){
  const {track,offset,blocks}=structure(state);
  let k=from<0?0:offset[from]+1;
+ // Closing marks at a join can belong to an unvisited sibling. Only
+ // interrupt for a break on the path we left (including a note-only arm).
+ let entered=track[k-1]?.parents||[];
  if(choice){
   const g=blocks[choice.id];
+  const arm=g.arms[choice.skip?0:choice.index];
+  entered=track[arm.head].parents;
   if(choice.skip)k=g.after;
-  else k=g.arms[choice.index].head+1;
+  else {entered=entered.concat(arm);k=arm.head+1}
  }
  while(true){
   const closing=track[k-1]?.close||[];
   for(const id of closing){
    const g=blocks[id];
-   if(g.type==='break'&&!(choice?.skip&&choice.id===id))return {halt:id};
+   if(g.type==='break'&&entered.some(a=>a.id===id))return {halt:id};
   }
   const t=track[k];
   if(!t)return {end:true};
@@ -1436,14 +1583,19 @@ function closeFlow(state){
  const n=navigation.get(state.steps);
  if(n?.dialog){n.dialog.close();n.dialog.remove();n.dialog=null}
 }
+// The last numbered arrow can still be followed by a note-only decision.
+function atEnd(state){
+ return navigation.get(state.steps)?.finished===state.i||route(state,state.i).end===true;
+}
 function forward(state,from,choice){
  const action=route(state,from,choice),n=navigation.get(state.steps);
+ if(n)n.finished=action.end||action.halt!=null?state.i:null;
  if(action.i!=null)return action.i;
  if(n){
   n.api.pause();
   if(action.ask!=null)chooseBranch(state,action.ask,null,true);
   else if(action.halt!=null)chooseBranch(state,action.halt,null,false,true);
-  else if(choice)chooseBranch(state,choice.id,null,false,true,true);
+  else if(choice)chooseBranch(state,choice.id,choice.index,false,true,true);
  }
  return -1;
 }
@@ -1478,9 +1630,9 @@ function chooseBranch(state,id,index,deciding=false,finished=false,complete=fals
   if(i>=0)n.api.run(i);
  }
  if(finished){
-  const a=g.arms[0];
-  tag('strong',armTitle(a),'um-result');
-  for(const text of a.notes)tag('p',text,'um-note');
+  const a=complete?g.arms[index]:g.arms[0];
+  tag('strong',a?armTitle(a):'已跳过此段，无后续步骤。','um-result');
+  for(const text of a?.notes||[])tag('p',text,'um-note');
   const b=tag('button','返回时序图','um-option');b.onclick=()=>box.close();
  }else{
   if(!deciding&&blocks.length>1){
@@ -1522,6 +1674,7 @@ function branchBar(el,state,m,api){
  const {blocks}=structure(state);
  let n=navigation.get(state.steps);
  if(!n){n={};navigation.set(state.steps,n)}
+ if(n.m!==m)n.finished=null;
  n.api=api;n.m=m;
  el.replaceChildren();el.classList.add('um-conditions');
  const conditions=m.conditions||[];
@@ -1596,7 +1749,6 @@ function style(){
 .um-shell .um-info .um-title,.um-shell .um-info .um-guard{max-height:none}
 .um-shell .um-h{display:flex;align-items:center;gap:7px;padding:12px 16px 0;flex-wrap:wrap;line-height:1.45}
 .um-shell .um-kind,.um-deck .um-kind{font-size:12px;letter-spacing:.2px;font-weight:700;white-space:normal}
-.um-title{font-weight:700;font-size:clamp(15px,1.32vw,23px);line-height:1.48;padding:7px 16px 0;overflow:auto;max-height:24%;flex-shrink:0}
 .um-guard{color:#83672a;font-size:12px;margin:4px 16px 0;line-height:1.42;overflow:auto;max-height:12%;flex-shrink:0}
 .um-shell .um-view svg.um-stage{display:block;min-height:0;flex:1;width:100%;height:0}
 .um-shell .um-buttons{padding:6px 12px 9px;display:flex;justify-content:center;flex-wrap:wrap;gap:7px}
@@ -1627,6 +1779,59 @@ function style(){
 .um-tile .um-kind{margin-top:4px}
 .um-turn{position:absolute;pointer-events:none;border:solid #929bcf;border-width:3px 3px 3px 0;border-radius:0 16px 16px 0;width:16px}
 .um-turn.left{border-width:3px 0 3px 3px;border-radius:16px 0 0 16px}
+/* Dedicated subtitle space keeps names, paths and branch buttons unobscured. */
+.um-shell .um-view,#stage{container:ucscene / inline-size}
+.um-shell .um-info,#stage #intro,.um-shell .um-info:has(.um-crumb),#stage #intro:has(.um-crumb){height:auto;min-height:0;max-height:25%;padding:10px 14px 4px;overflow:auto}
+.um-shell .um-h,#stage .meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;padding:0;margin:0;line-height:1.4}
+.um-h .um-index,#stage #pos{color:#586886;font:600 13px/1.5 "HarmonyOS Sans SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.um-h .um-kind,#stage #kind{padding:2px 7px;border-radius:5px;font-size:12px;font-weight:650}
+.um-shell .um-guard,#stage #cond{margin:5px 0 0;padding:0;max-height:none;overflow:visible}
+.um-hold{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:#434f70;font:600 13px/1.5 "HarmonyOS Sans SC","Microsoft YaHei",sans-serif;cursor:pointer;white-space:nowrap;user-select:none}
+.um-hold input[type=checkbox]{margin:0;width:15px;height:15px;flex:none;cursor:pointer;accent-color:#42469a}
+.um-hold:has(:checked){color:#42469a}
+.um-cue{position:relative;box-sizing:border-box;flex:none;margin:5px 2.5% 6px;background:#202d4b;border-radius:12px;color:white;overflow:hidden;box-shadow:0 3px 9px #15284a1c}
+.um-copy{display:flex;align-items:center;justify-content:flex-start;gap:clamp(10px,2.2cqw,20px);padding:11px clamp(12px,3cqw,26px) 14px}
+.um-number{flex:none;display:grid;place-items:center;border-radius:50%;width:clamp(36px,7.4cqw,56px);aspect-ratio:1;background:#ab3e90;color:white;font:700 clamp(16px,3.45cqw,26px)/1 Arial;letter-spacing:-.35px;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px #ffffff30}
+.um-line{min-width:0;overflow-wrap:anywhere}
+.um-speakers{display:flex;align-items:center;gap:3px 10px;flex-wrap:wrap;margin-bottom:3px}
+.um-status{font:600 clamp(11px,1.9cqw,15px)/1.55 "Microsoft YaHei",sans-serif;padding:0 7px;border-radius:5px;background:#dce7ff1f;color:#d2dfff}
+.um-status:empty{display:none}
+.um-lost .um-status{background:#833344;color:#fff2ee}
+.um-directed .um-status{background:#185258;color:#b1fff5}
+.um-directed .um-who span:last-child{color:#8be0d7}
+.um-say{font:700 clamp(17px,3.45cqw,29px)/1.34 "HarmonyOS Sans SC","Microsoft YaHei",sans-serif;color:white;letter-spacing:.25px;text-wrap:pretty}
+.um-who{font:600 clamp(13px,2.35cqw,18px)/1.4 "HarmonyOS Sans SC","Microsoft YaHei",sans-serif;margin:0 0 2px;display:flex;align-items:center;gap:10px;color:#c1d1ff}
+.um-who i{flex:none;width:clamp(20px,5cqw,44px);height:0;border-top:2px solid #b2c1e0;position:relative}
+.um-who i.um-dash{border-top-style:dashed}
+.um-back .um-who{flex-direction:row-reverse;justify-content:flex-end}
+.um-back .um-who i{transform:rotate(180deg)}
+.um-who i:after{content:'';position:absolute;right:0;top:-5px;width:7px;height:7px;border-right:2px solid #c9d7fa;border-top:2px solid #c9d7fa;transform:rotate(45deg)}
+.um-cue[data-arrow$=">>"] .um-who i:after{width:0;height:0;top:-6px;right:-1px;border:5px solid transparent;border-left:9px solid #c9d7fa;border-right:0;transform:none}
+.um-cue[data-arrow$=">"]:not([data-arrow$=">>"]) .um-who i:after{display:none}
+.um-lost .um-who i:after{width:14px;height:14px;top:-8px;right:-4px;border:0;background:linear-gradient(#ffabba,#ffabba) center/100% 2px no-repeat,linear-gradient(#ffabba,#ffabba) center/2px 100% no-repeat,#202d4b}
+.um-who span:last-child{color:#f6afdf}
+.um-own .um-who{color:#8be0d7}
+.um-own .um-who i,.um-own .um-who span:last-child{display:none}
+.um-meter{position:absolute;bottom:0;height:4px;left:0;right:0;background:#ffffff21}
+.um-meter i{display:block;width:100%;height:100%;transform-origin:left center;background:linear-gradient(90deg,#9da6ff,#f38bd5)}
+.um-cue[data-phase=hold] .um-meter i{background:#f3a0df}
+#stage #film{margin-bottom:0}
+@container ucscene (max-width:480px){
+ .um-shell .um-info,#stage #intro,.um-shell .um-info:has(.um-crumb),#stage #intro:has(.um-crumb){padding:6px 8px 2px}
+ .um-shell .um-h,#stage .meta{gap:3px 7px}
+ .um-hold,.um-h .um-index,#stage #pos{font-size:12px}
+ .um-copy{gap:10px;padding:8px 12px 11px}
+ .um-cue{margin:4px 7px;border-radius:9px}
+ .um-shell .um-buttons{padding:4px 8px 6px}
+}
+@container ucview (max-width:1049px){
+ .ucp:has(.um-shell)>.ucp-scene{order:-2;margin-top:0}
+ .ucp:has(.um-shell)>.ucp-ctrl{order:-1}
+}
+@media(max-width:980px){
+ #solo #leftside{height:clamp(510px,72svh,650px)}
+}
+
 .um-shell[hidden],.um-shell [hidden],.um-deck [hidden]{display:none!important}
 `;
  document.head.appendChild(sheet);
@@ -1665,7 +1870,7 @@ function deck(host,rows,selected,select,close){
    active=i;let time=performance.now();
    function tick(t){
     if(!alive||!host.isConnected||active!==i)return;
-    let o=tiles[i];render(o.svg,o.m,((t-time)%2600)/2600,true);
+    let o=tiles[i],ms=timing(o.m).total;render(o.svg,o.m,pose(o.m,((t-time)%ms)/ms),true);
     raf=requestAnimationFrame(tick);
    }
    raf=requestAnimationFrame(tick);
@@ -1696,7 +1901,7 @@ function deck(host,rows,selected,select,close){
 }
 
 
-// Connect either legacy player. Single-step playback has its own clock and never advances i.
+// Connect either legacy player. Single steps and continuous playback use the same clock.
 const attached=new WeakMap();
 function attach(svg,state,now,api){
  if(!svg)return;
@@ -1705,25 +1910,17 @@ function attach(svg,state,now,api){
  if(!r){
   style();
   const frame=document.createElement('section');frame.className='um-shell';
-  frame.innerHTML='<div class="um-view"><div class="um-info"><div class="um-h"><span class="um-kind"></span></div><div class="um-title"></div><div class="um-guard"></div></div><div class="um-buttons"><button type="button" class="um-btn">重播本步</button><button type="button" class="um-btn">分镜矩阵</button></div></div><div hidden></div>';
+  frame.innerHTML='<div class="um-view"><div class="um-info"><div class="um-h"><span class="um-index"></span><span class="um-kind"></span></div><div class="um-guard"></div></div><div class="um-buttons"><button type="button" class="um-btn">重播本步</button><button type="button" class="um-btn">分镜矩阵</button></div></div><div hidden></div>';
   host.appendChild(frame);const view=frame.firstElementChild,grid=frame.lastElementChild;
   svg.classList.add('um-stage');view.insertBefore(svg,view.lastElementChild);
-  r={frame,view,grid,raf:0}; attached.set(host,r);
+  r={frame,view,grid}; attached.set(host,r);
   r.close=()=>{if(r.detach)r.detach();r.detach=null;grid.hidden=true;view.hidden=false};
   const [one,map]=view.querySelectorAll('button');
-  r.replay=()=>{
-    api.pause();r.close();cancelAnimationFrame(r.raf);
-    const start=performance.now(),current=r.current;
-    function tick(ts){
-      if(!svg.isConnected||r.current!==current||state.playing)return;
-      let t=sat((ts-start)/Math.max(550,2600/(state.speed||1)));render(svg,current,t);
-      if(t<1)r.raf=requestAnimationFrame(tick);
-    }
-    r.raf=requestAnimationFrame(tick);
-  };
+  holdControl(view.querySelector('.um-h'),state);
+  r.replay=()=>{api.pause();r.close();api.single()};
   one.onclick=r.replay;
   map.onclick=()=>{
-   api.pause();cancelAnimationFrame(r.raf);view.hidden=true;grid.hidden=false;
+   api.pause();view.hidden=true;grid.hidden=false;
    r.detach=deck(grid,plan(state),state.i,i=>{r.close();api.go(i);r.replay()},r.close);
   };
  }
@@ -1732,7 +1929,6 @@ function attach(svg,state,now,api){
   r.steps=state.steps;
  }
  const m=plan(state)[state.i];
- if(r.raf){cancelAnimationFrame(r.raf);r.raf=0}
  if((r.current!==m||state.playing)&&r.detach)r.close();
  if(!m){r.current=null;r.frame.hidden=true;render(svg,null,1);return;}
  r.frame.hidden=false;
@@ -1740,18 +1936,18 @@ function attach(svg,state,now,api){
    r.current=m;
    r.view.querySelector('.um-info').scrollTop=0;
    const kind=r.view.querySelector('.um-kind'),guard=r.view.querySelector('.um-guard');
-   kind.textContent='时序 '+m.num+' / '+state.steps.length+'　'+m.tag+'　'+direction(m);kind.style.color=m.color;
-   r.view.querySelector('.um-title').textContent=m.title;
-   branchBar(guard,state,m,{pause(){api.pause();cancelAnimationFrame(r.raf)},run:api.run});
+   r.view.querySelector('.um-index').textContent='时序 '+m.num+' / '+state.steps.length;
+   kind.textContent=m.tag;kind.style.color=m.color;kind.style.background=m.color+'0e';
+   branchBar(guard,state,m,{pause:api.pause,run:api.run});
  }
- render(svg,m,now);
+ present(svg,m,now);
 }
-function release(svg){if(!svg)return;const el=svg.closest('.um-shell');const r=el&&attached.get(el.parentElement);if(r){closeFlow({steps:r.steps});cancelAnimationFrame(r.raf);r.close()}}
+function release(svg){if(!svg)return;const el=svg.closest('.um-shell');const r=el&&attached.get(el.parentElement);if(r){closeFlow({steps:r.steps});r.close()}}
 function replay(svg){
  const el=svg?.closest('.um-shell'),r=el&&attached.get(el.parentElement);
  if(r&&r.current)r.replay();
 }
-window.UCMotion={branchBar,route,forward,closeFlow,timeline,plan,diagram,direction,caption,render,deck,attach,release,replay};
+window.UCMotion={timing,pose,stepMS,present,holdControl,branchBar,route,atEnd,forward,closeFlow,timeline,plan,diagram,direction,caption,render,deck,attach,release,replay};
 })();
 /* END UC-MOTION */
 </script>
@@ -1778,7 +1974,6 @@ function recordStatus(message, retry=false){
 }
 const DATA = window.UCS;
 const S = {uc:null, steps:[], parts:[], i:-1, playing:false, t0:0, speed:1, bp:null};
-const STEP_MS = 2600;
 
 /* ---------- mermaid 解析 ---------- */
   function readSequence(mermaid){
@@ -1854,7 +2049,7 @@ function drawSeq(){
  UCMotion.diagram(document.getElementById('seq'),S,SEQ_BOT+14,playRow);
 }
 function drawScene(progress){
-  UCMotion.attach(document.getElementById('scene'),S,progress,{pause,run(i){S.i=i;S.bp=null;curP=0;refresh();play(true)},go(i){
+  UCMotion.attach(document.getElementById('scene'),S,progress,{pause,single(){S.bp=null;curP=0;play(true,true)},run(i){S.i=i;S.bp=null;curP=0;refresh();play(true)},go(i){
     S.i=i; S.bp=null; curP=0; refresh(); reflectPlayLabel();
   }});
 }
@@ -1967,11 +2162,12 @@ let raf=null, stepStart=0, curP=0;
 function tick(ts){
   if(!S.playing) return;
   if(!stepStart) stepStart=ts;
-  const dur=STEP_MS/S.speed;
+  const dur=UCMotion.stepMS(S);
   const p=Math.min(1,(ts-stepStart)/dur);
   curP=p;
   drawScene(p);
   if(p>=1){
+    if(S.hold||S.stopAfter){pause();return}
     const target=UCMotion.forward(S,S.i);if(target<0)return;
     S.i=target; stepStart=0; curP=0; refresh();
   }
@@ -1981,19 +2177,21 @@ function setPlayLabel(t){ const b=document.getElementById("play"); if(b) b.textC
 function showEndBtn(on){ const e=document.getElementById("endplay"); if(e) e.style.display=on?"":"none"; }
 function reflectPlayLabel(){
   if(S.playing) setPlayLabel("❚❚ 暂停播放");
-  else if(S.steps.length && S.i>=S.steps.length-1 && curP>=1) setPlayLabel("▶ 重新播放");
-  else if(S.i>0) setPlayLabel("▶ 继续播放");
+  else if(curP>=1 && UCMotion.atEnd(S)) setPlayLabel("▶ 重新播放");
+  else if(curP>=1) setPlayLabel("▶ 播放下一步");
+  else if(S.i>0||curP>0) setPlayLabel("▶ 继续播放");
   else setPlayLabel("▶ 开始播放");
 }
-function play(chosen=false){
+function play(chosen=false,single=false){
   if(S.bp!==null && S.bp!==undefined && S.bp>=0 && S.bp<S.steps.length-1){ S.i=S.bp; }
   if(!S.steps.length)return;
-  if(S.i===S.steps.length-1 && curP>=1){ S.i=0;curP=0;refresh(); }
+  if(!chosen && curP>=1 && UCMotion.atEnd(S)){ S.i=0;curP=0;refresh(); }
   if(!chosen&&((!S.i&&!curP)||curP>=1)){
     const target=UCMotion.forward(S,curP>=1?S.i:-1);if(target<0)return;
     S.i=target;curP=0;refresh();
   }
-  S.off=null;drawSeq();S.playing=true; stepStart=curP>0&&curP<1?performance.now()-curP*STEP_MS/S.speed:0; S.bp=null;
+  S.stopAfter=single||(curP>0&&curP<1&&S.stopAfter);
+  S.off=null;drawSeq();S.playing=true; stepStart=curP>0&&curP<1?performance.now()-curP*UCMotion.stepMS(S):0; S.bp=null;
   setPlayLabel("❚❚ 暂停播放"); showEndBtn(true);
   raf=requestAnimationFrame(tick);
 }
@@ -2010,7 +2208,7 @@ function refresh(){
   renderLint();
   showUnknown();
   sizeSeq();
-  drawSeq(); drawScene(S.playing?curP:.54); updateFooter();
+  drawSeq(); drawScene(S.playing||curP>0?curP:.54); updateFooter();
   const seek=document.getElementById("seek"), lbl=document.getElementById("steplabel");
   if(seek){ seek.max=String(Math.max(1,S.steps.length)); seek.value=String(S.i+1); }
   if(lbl) lbl.textContent=!S.steps.length?"0 / 0":`${S.i+1} / ${S.steps.length}`;
@@ -2271,7 +2469,7 @@ document.getElementById("endplay").onclick=endPlay;
   if(spdSel) spdSel.value=String(S.speed);
   if(spdSel) spdSel.onchange=()=>{
     const sp=Number(spdSel.value)||1; S.speed=sp;
-    if(S.playing && curP>0){ stepStart = performance.now() - curP*(STEP_MS/sp); }
+    if(S.playing && curP>0){ stepStart = performance.now() - curP*UCMotion.stepMS(S); }
   };
   document.getElementById("prev").onclick=()=>{ if(S.i>0)playRow(S.i-1); };
   document.getElementById("next").onclick=()=>{ if(S.i<S.steps.length-1)playRow(S.i+1); };
@@ -2310,8 +2508,8 @@ document.getElementById("endplay").onclick=endPlay;
   // 窄屏标签页
   const tabSeq=document.getElementById("tabSeq"), tabScene=document.getElementById("tabScene");
   if(tabSeq&&tabScene){
-    tabSeq.onclick=()=>{ app.classList.remove("show-scene"); tabSeq.classList.add("on"); tabScene.classList.remove("on"); sizeSeq(); drawSeq(); drawScene(S.playing?curP:.54); };
-    tabScene.onclick=()=>{ app.classList.add("show-scene"); tabScene.classList.add("on"); tabSeq.classList.remove("on"); drawScene(S.playing?curP:.54); };
+    tabSeq.onclick=()=>{ app.classList.remove("show-scene"); tabSeq.classList.add("on"); tabScene.classList.remove("on"); sizeSeq(); drawSeq(); drawScene(S.playing||curP>0?curP:.54); };
+    tabScene.onclick=()=>{ app.classList.add("show-scene"); tabScene.classList.add("on"); tabSeq.classList.remove("on"); drawScene(S.playing||curP>0?curP:.54); };
   }
   // 分屏 / 动画全屏
 
@@ -2320,7 +2518,7 @@ document.getElementById("endplay").onclick=endPlay;
     app.classList.toggle("anim-only");
     const on=app.classList.contains("anim-only");
     layoutBtn.textContent=on?"⛶ 恢复分屏":"⛶ 动画全屏";
-    sizeSeq(); drawSeq(); drawScene(S.playing?curP:.54);
+    sizeSeq(); drawSeq(); drawScene(S.playing||curP>0?curP:.54);
   };
   // 左侧时序图：滚轮上下滚动
   const leftPane=document.getElementById("left");
