@@ -156,3 +156,41 @@ assert(guided.slice(2,5).every(m=>m.level>m.endLevel&&m.endLevel>0));
 assert(guided.slice(5,7).every(m=>m.airborne&&m.phase==='emergency'));
 assert(guided.slice(7).every(m=>!m.airborne&&m.phase==='emergencyGround'));
 console.log('Separate takeoff and emergency guidance steps passed');
+
+// Combined fragments do not consume message numbers. Test the route by
+// occurrence, independently of any repeated ACT/IF identifiers.
+function scenario(body){
+ const code=['sequenceDiagram','actor A as 操控员','participant B as GAC-A6',...body].join('\n');
+ return UCMotion.timeline(SeqView.parse(code),code);
+}
+const fork=scenario([
+ 'A->>B: 运行','alt 允许','B->>B: 开始','opt 待核','B-->>A: 回传','end',
+ 'else 拒绝','B->>A: 拒绝通知','else 等待','Note over A: 等待处理','end',
+ 'B-->>A: 合流','break 中断','Note over A: 未完成','end','A->>A: 下一步'
+]);
+const hop=(from,id,index=0,skip=false)=>UCMotion.route(fork,from,id===undefined?undefined:{id,index,skip});
+assert.deepEqual(fork.steps.map(s=>s.num),[1,2,3,4,5,6]);
+assert.deepEqual(fork.blocks[0].arms.map(a=>[a.start,a.stop]),[[1,3],[3,4],[4,4]]);
+assert.deepEqual(fork.blocks[0].arms[2].notes,['等待处理']);
+assert.deepEqual(fork.steps[4].notes,[]);
+assert.deepEqual(fork.steps[5].notes,[]);
+assert.equal(fork.steps[2].scope,'alt [允许] / opt [待核]');
+assert.equal(fork.steps[3].scope,'alt [拒绝]');
+assert.deepEqual(hop(0),{ask:0});
+assert.deepEqual(hop(-1,0),{i:1});
+assert.deepEqual(hop(1),{ask:1});
+assert.deepEqual(hop(-1,1,0,true),{i:4});
+assert.deepEqual(hop(2),{i:4});
+assert.deepEqual(hop(-1,0,1),{i:3});
+assert.deepEqual(hop(-1,0,2),{i:4});
+assert.deepEqual(hop(4),{ask:2});
+assert.deepEqual(hop(-1,2),{halt:2});
+assert.deepEqual(hop(-1,2,0,true),{i:5});
+assert.deepEqual(hop(5),{end:true});
+const body=scenario(['par 一路','A->>B: 发送','and 二路','B->>A: 应答','end',
+ 'loop 按条件','A->>A: 复核','end','break 中断','B->>A: 异常反馈','end','A->>B: 后续']);
+assert.deepEqual(UCMotion.route(body,0),{i:1});
+assert.deepEqual(UCMotion.route(body,1),{i:2});
+assert.deepEqual(UCMotion.route(body,2),{ask:2});
+assert.deepEqual(UCMotion.route(body,3),{halt:2});
+console.log('Combined fragment structure and playback tests passed');
