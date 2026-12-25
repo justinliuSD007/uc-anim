@@ -44,3 +44,42 @@ assert.equal(m[5].context,'');
 assert.deepEqual(m.slice(5).map(s => s.action), ['hover','approach','land']);
 assert.equal(UCMotion.plan(timeline),m);
 console.log('UC motion scene tests passed');
+
+
+// Cast membership follows the whole sequence, including passive lifelines.
+// A reference aircraft is scenery, never an extra message endpoint.
+const fullSource = [
+  'sequenceDiagram',
+  'box 主执行者',
+  'actor P as 操控员',
+  'end',
+  'box 相关方',
+  'participant T as 机队服务站',
+  'actor X as 乘员',
+  'end',
+  'participant A as GAC-A6',
+  'P->>T: 提交请求',
+  'T-->>P: 回执',
+  'A->>A: 动力自检'
+].join('\n');
+function frames(text) {
+  return UCMotion.plan(UCMotion.timeline(SeqView.parse(text),text));
+}
+const worldRows=frames(fullSource);
+assert.equal(worldRows.length,3);
+const cast=worldRows[0].world.cast;
+assert.deepEqual(cast.map(r=>r.id),['P','T','X','A']);
+assert.equal(new Set(cast.map(r=>r.slot)).size,4);
+assert.deepEqual(cast.filter(r=>r.lead).map(r=>r.id),['P']);
+assert(worldRows.every(row=>row.world===worldRows[0].world));
+assert(worldRows[1].dash&&worldRows[2].self);
+const withoutPlane=frames(fullSource.replace('participant A as GAC-A6\n','').replace('A->>A: 动力自检',''));
+assert.equal(withoutPlane.length,2);
+assert.deepEqual(withoutPlane[1].world.cast.filter(r=>r.reference).map(r=>r.id),[null]);
+const many=frames(fullSource.replace('actor X as 乘员',Array.from({length:11},(_,i)=>'participant D'+i+' as 设备'+i).join('\n')));
+assert.equal(new Set(many[0].world.cast.map(r=>r.slot)).size,14);
+assert(many[0].world.cast.every(r=>r.ly<many[0].world.height));
+const cabin=frames(['sequenceDiagram','actor X as 乘员','participant A as GAC-A6','alt 登机',
+  'X->>X: 通过正常出入通道进入乘员舱','X->>A: 就座','else 取消','X->>X: 等候','end'].join('\n'));
+assert.deepEqual(cabin.map(m=>m.inCabin),[false,true,false]);
+console.log('UC full scene tests passed');
