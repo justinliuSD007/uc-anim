@@ -425,6 +425,12 @@
     }
 
     function saveSource(u, val){
+      var lint=window.SeqView.validate(val);
+      if(lint.errs.length){
+        toast("未保存，"+lint.errs[0],true);
+        return;
+      }
+      if(lint.warns.length)toast(lint.warns[0],true);
       var f = findField("时序图源码");
       if (!f || !api.table || !api.table.setCellValue){
         if (typeof toast === "function") toast("当前环境不支持写入", true);

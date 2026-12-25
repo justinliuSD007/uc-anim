@@ -210,7 +210,7 @@ function building(role){
 
 
 // Render intents from the actual action, not from a word in a command, report or guard.
-const guards={alt:'异常或扩展分支',opt:'可选分支',loop:'循环',break:'中断条件',par:'并行',critical:'关键区段',rect:'区段'};
+const guards={alt:'互斥分支',opt:'可选分支',loop:'循环',break:'中断条件',par:'并行',critical:'关键区段',rect:'区段'};
 const planCache=new WeakMap();
 function interpret(m){
  const t=m.title, own=m.self;
@@ -267,7 +267,7 @@ function interpret(m){
 // never become a message index (including for an arm with just a Note).
 const fragments=new WeakMap();
 const palette={
- alt:['#963650','#fff1f4','#d79baa'],opt:['#42469a','#f0efff','#a4a5db'],
+ alt:['#425477','#eef3fa','#adbed7'],opt:['#42469a','#f0efff','#a4a5db'],
  loop:['#24734b','#ebf8ee','#86c2a3'],par:['#146c85','#e6f6fb','#7cb8cc'],
  break:['#a15412','#fff4e3','#e5ae73'],critical:['#983852','#ffedf2','#c88fa1'],rect:['#425477','#eef3fa','#adbed7']
 };
@@ -281,7 +281,7 @@ const controlTitle=a=>tagOf(a)+' '+guardLabel(a);
 const rangeOf=a=>a.stop===a.start?'仅说明':'#'+(a.start+1)+(a.stop===a.start+1?'':' – '+a.stop);
 function timeline(raw,source=''){
  const lines=source.split(/\r?\n/);
- const messageLines=lines.flatMap((line,i)=>/^\s*\w+\s*(?:--?>>|--?x)\s*\w+\s*:/.test(line)?[i+1]:[]);
+ const messageLines=lines.flatMap((line,i)=>/^\s*\w+\s*(?:--?>>|--?x|--?\)|--?>)\s*[+-]?\w+\s*:/.test(line)?[i+1]:[]);
  const frames=[],stack=[],notes=[],blocks=[],track=[],offset=[];
  const root={pending:[]};
  const active=()=>stack.map(g=>g.arms.at(-1));
@@ -289,7 +289,7 @@ function timeline(raw,source=''){
  let previous=null;
  function startArm(g,guard){
   const index=g.arms.length;
-  const a={id:g.id,index,type:g.type,kind:index?g.type==='par'?'and':'else':g.type,
+  const a={id:g.id,index,type:g.type,kind:index?g.type==='par'?'and':g.type==='critical'?'option':'else':g.type,
    guard:guard||'',start:frames.length,head:track.length,pending:[],notes:[]};
   g.arms.push(a);
   track.push({arm:a,parents:active().slice(0,-1)});
@@ -437,7 +437,7 @@ function plan(s){
   const from=names.get(st.frm)||st.frm,to=names.get(st.to)||st.to,self=st.frm===st.to;
   const tag=st.code||(self?'内部动作':'交互');
   const m={world,i,num:st.num??i+1,from,to,actors:from+(self?'':' → '+to),self,kind:'msg',title:st.text,tag,
-   dash:!!st.dashed,reverse:!self&&ord.get(st.frm)>ord.get(st.to),sourceRow:st.sourceRow||0,
+   arrow:st.arrow||"->>",dash:!!st.dashed,reverse:!self&&ord.get(st.frm)>ord.get(st.to),sourceRow:st.sourceRow||0,
    context:st.scope||'',conditions:st.conditions||[],notes:st.notes||[],fromId:st.frm,toId:st.to,
    color:st.code?.startsWith('ACT')?G:B};
   m.action=interpret(m);return m;
@@ -627,7 +627,9 @@ function diagram(svg,state,height,onPick,{width=780,row=46,top=93}={}){
     const sg=a>W-93?-1:1;sign=-sg;by=cy+10;
     d+=line('M'+a+' '+cy+'h'+sg*46+'v10H'+a,c,sw,f.dash?dash:'');
    }else d+=line('M'+a+' '+cy+'H'+b,c,sw,f.dash?dash:'')+dot(a,cy,2.6,c);
-   d+=path('M'+bx+' '+by+'l'+(-10*sign)+' -5v10Z',c);
+   if(f.arrow.endsWith('x')) d+=line('M'+(bx-5)+' '+(by-5)+'l10 10m-10 0l10 -10',c,sw+0.5);
+   else if(f.arrow.endsWith(')')) d+=line('M'+(bx-10*sign)+' '+(by-5)+'l'+(10*sign)+' 5l'+(-10*sign)+' 5',c,sw);
+   else if(f.arrow.endsWith('>>')) d+=path('M'+bx+' '+by+'l'+(-10*sign)+' -5v10Z',c);
   }
   const z=Math.min(active?15.5:14.5,(W-88)/Math.max(1,widthOf(txt)));
   const w=widthOf(txt)*z,mid=f.self?(a??W/2):((a??0)+(b??W))/2;
@@ -1121,7 +1123,8 @@ function exchange(m,mini){
   line(d,c,mini?10:5.4,'data-trace="1" '+(m.dash?'stroke-dasharray="12 13"':''))+
   at(...start,dot(0,0,7.5,c,'stroke="#fff" stroke-width="3"'))+
   move('courier',dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49)))+
-  group('translate('+end.join(' ')+') rotate('+angle+')',path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3));
+  group('translate('+end.join(' ')+') rotate('+angle+')',m.arrow.endsWith('x')?line('M-10 -10L10 10M-10 10L10 -10',c,6):
+   m.arrow.endsWith(')')?line('M-18 -10L4 0L-18 10',c,5):m.arrow.endsWith('>>')?path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3):'');
 }
 function selfAction(r,m){
  if(flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
@@ -1266,8 +1269,8 @@ function route(state,from,choice){
   if(!t)return {end:true};
   if(t.i!=null)return {i:t.i};
   const a=t.arm,g=blocks[a.id];
-  if(a.index&&a.type==='alt'){k=g.after;continue}
-  if(!a.index&&['alt','opt','break'].includes(a.type))return {ask:g.id};
+  if(a.index&&['alt','critical'].includes(a.type)){k=g.after;continue}
+  if(!a.index&&(['alt','opt','break'].includes(a.type)||a.type==='critical'&&g.arms.length>1))return {ask:g.id};
   k++;
  }
 }
