@@ -140,6 +140,35 @@ assert.deepEqual(avoidance.map(m=>m.phase),['traffic','avoid','avoid','avoidHold
 assert.deepEqual(avoidance.slice(1,3).map(m=>m.action),['avoidLeft','avoidRight']);
 console.log('UC terminal and flight phase tests passed');
 
+// Read the ground-track layer from the renderer, without a browser or SDK.
+function laneFrame(m,p){
+ const transforms={};
+ const marker={dataset:{m:'traverse'},getAttribute(){return ''},hasAttribute(){return false},
+  setAttribute(k,v){transforms[k]=v}};
+ const svg={dataset:{},setAttribute(){},querySelector(){return null},
+  querySelectorAll(q){return q==='[data-m]'?[marker]:[]}};
+ UCMotion.render(svg,m,p);
+ assert.equal((svg.innerHTML.match(/data-lane="/g)||[]).length,3);
+ assert(svg.innerHTML.includes('data-projection="1"'));
+ return transforms.transform.trim().slice(10,-1).split(' ').map(Number);
+}
+const shifts=avoidance.slice(1,3).map(row=>{
+ assert.deepEqual(laneFrame(row,0),[0,0]);
+ return laneFrame(row,1);
+});
+const forward=([x,y])=>x+y/.42, lateral=([x,y])=>y/.42-x;
+assert(lateral(shifts[0])<0 && lateral(shifts[1])>0);
+assert(forward(shifts[0])>0 && Math.abs(forward(shifts[0])-forward(shifts[1]))<1e-6);
+assert.deepEqual(laneFrame(avoidance[3],1),[0,0]);
+const home=flightSteps(['A->>A: 执行左管道避让','A->>A: 按回中指令从左或右管道返回中管道'])[1];
+assert.equal(home.action,'recenter');
+for(const side of [-1,1]){
+ home.corridor.trip.side=side;
+ const shift=laneFrame(home,1);
+ assert(forward(shift)>0 && side*lateral(shift)<0);
+}
+console.log('Heading-relative avoidance, hover and recentering passed');
+
 const guided=flightSteps([
  'A->>A: 向自动飞行导引发出迫降导引请求',
  'A->>A: 根据迫降导引请求生成紧急着陆导引指令',

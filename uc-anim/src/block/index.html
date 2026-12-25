@@ -107,7 +107,7 @@
     <img src="./assets/logo-white.png" alt="GOVY" style="height:26px" /><b id="title">UC 演示动画</b>
     <select id="picker"></select>
     <span id="srcBadge">内置快照</span>
-    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.4</span>
+    <span id="ver" style="font-size:11px;color:#ffffffaa">v1.2.5</span>
     <button id="diagBtn" title="查看 SDK 读取情况">诊断</button>
     <span class="sp"></span>
   </header>
@@ -151,7 +151,7 @@
 <script src="./data/ucs.js"></script>
 <script>
 /* BEGIN UC-MOTION · generated from tools/uc-motion.js */
-/* GOVY · UC 场景分镜 / 1.2.4
+/* GOVY · UC 场景分镜 / 1.2.5
  * 输入仅为时序解析结果。图形和插值复用同一组定义，不请求网络或写入业务数据。
  * 每个消息箭头对应一个分镜，分支和注释随消息显示。示意图不替代实物或设计定义。
  */
@@ -374,6 +374,7 @@ function interpret(m){
    if(t==='执行进近')return 'approach';
    if(t==='执行左管道避让')return 'avoidLeft';
    if(t==='执行右管道避让')return 'avoidRight';
+   if(/^按回中指令.*返回中管道$/.test(t))return 'recenter';
    if(/^(?:执行备降|依据切换后的飞行计划引导航空器飞往备降点|跟踪航路点|执行指点飞行)$/.test(t))return 'fly';
    if(t==='动力自检')return 'rotorCheck';
    if(/^(?:悬停等待|保持悬停|减速至悬停)$/.test(t))return 'hover';
@@ -531,7 +532,7 @@ function advanceFlight(m,state){
    else if(prev==='hold'||prev==='arrival')phase='arrival';
    else phase=alternate?'divert':'cruise';
    level=1;break;
-  case 'avoidLeft':case 'avoidRight':phase='avoid';level=1;break;
+  case 'avoidLeft':case 'avoidRight':case 'recenter':phase='avoid';level=1;break;
   case 'hover':phase=prev==='arrival'?'hold':prev==='traffic'||prev==='avoid'?'avoidHold':'hover';level=state.level||.72;break;
   case 'approach':phase=alternate?'alternateFinal':'final';level=t==='下降至悬停点'?0.42:0.61;break;
   case 'align':phase=alternate?'alternateFinal':'final';level=t==='对准着陆点'?0.57:0.34;break;
@@ -620,6 +621,7 @@ function plan(s){
    if(m.action==='seal')memory.openDoor=false;
    prev=path;
  });
+ bindCorridor(rows,structure(input).blocks);
  planCache.set(s.steps,rows);return rows;
 }
 function caption(m){
@@ -967,6 +969,12 @@ function present(svg,m,p){
   ui.status.textContent=m.status;
   ui.box.scrollTop=0;
  }
+ if(m.corridor){
+  const leg=legFor(m),names=['左管道','中管道','右管道'];
+  const text=leg.unknown?'起始侧未指定':leg.from===leg.to?m.status:
+   names[leg.from+1]+' → '+names[leg.to+1];
+  if(ui.status.textContent!==text)ui.status.textContent=text;
+ }
  const q=pose(m,p);
  const phase=q===0?'read':q===1?'hold':'act';
  if(phase!==ui.phase){ui.phase=phase;ui.box.dataset.phase=phase}
@@ -974,7 +982,7 @@ function present(svg,m,p){
  render(svg,m,q);
 }
 
-const flightActs=new Set(['lift','prepareLift','decelerate','land','contact','avoidLeft','avoidRight','fly','thrust','rotorCheck','hover','align','approach']);
+const flightActs=new Set(['lift','prepareLift','decelerate','land','contact','avoidLeft','avoidRight','recenter','fly','thrust','rotorCheck','hover','align','approach']);
 // One floor plan per UC, independent of the current message and of play order.
 // A fixed camera lets an observer track a person even when the sender changes.
 const slots={
@@ -1028,7 +1036,10 @@ function mapCast(s){
    r.indoor=true;r.x=145;
    r.y=r.slot==='west'?(indoors.length===2?366:390):r.slot==='sw'?651:143;
   }else if(r.slot==='nw'&&indoors.length){
-   if(/其他空域/.test(r.name)){r.x=335;r.y=108;r.scale=.605}
+   if(/其他空域/.test(r.name)){
+    const hasCorridor=s.steps.some(st=>st.kind==='msg'&&/^执行[左右]管道避让$/.test(st.text));
+    r.x=hasCorridor?266:335;r.y=hasCorridor?78:108;r.scale=.605;
+   }
    else r.x=/维修主管/.test(r.name)&&indoors.length===1?300:396;
   }
   taken.add(r.slot);
@@ -1126,10 +1137,12 @@ function terminal(roles){
  return at(0,y,inside+group('scale(.87 1)',sign)+rail+equipment,1,'data-terminal="1"');
 }
 function sceneTitle(m,mini){
- const text=phaseTitles[m.phase];
+ const text=m.action==='recenter'?'返回中管道':phaseTitles[m.phase];
  if(!text||mini)return '';
  const w=58+23*text.length;
- return at(598,36,rect(-w/2,-21,w,42,21,white,'stroke="#c1d2ea" stroke-width="1.8"')+
+ const heading=m.corridor?at(858,37,label(-23,7,'航向',22,muted,600)+
+  group('rotate('+(Math.atan(slope)*180/Math.PI)+')',line('M5 0H57',B,4)+path('M43 -9L64 0L43 9Z',B))):'';
+ return heading+at(598,36,rect(-w/2,-21,w,42,21,white,'stroke="#c1d2ea" stroke-width="1.8"')+
   dot(20-w/2,0,5.6,/迫降|紧急|告警/.test(text)?'#dd8054':teal)+label(9,8,text,23,N,650));
 }
 function peak(x,y,k){
@@ -1203,15 +1216,15 @@ function district(world,land){
    rep(7,i=>fir(312+i*36,594+i*14,.64+(i%2)*.25))+rep(6,i=>fir(856+i*22,299+i*9,.56+(i%2)*.21));
  }else if(land==='suburb'){floor+=outskirts()+gardens(493,149,.88);vista+=move('groundScroll',city(691,170,.6))}
  else{
-  vista+=move('groundScroll',city(568,161,.62));
+  if(land!=='traffic')vista+=move('groundScroll',city(568,161,.62));
   floor+=avenue('M122 789L1097 399M-6 366L1094 806')+
    park(732,603,.57)+park(483,529,.47)+city(342,609,.64)+gardens(712,673,.62);
-  if(land==='traffic')floor+=rep(3,i=>line('M60 '+(479+71*i)+'l997 -399','#98a2ba',4,'stroke-dasharray="25 15" opacity=".48"'));
-  else floor+=hall(891,560,.53,7);
+  if(land!=='traffic')floor+=hall(891,560,.53,7);
  }
  if(!port&&!meadow){
   const cloud=(x,y,k)=>at(x,y,oval(0,7,78,15,white)+oval(-25,0,36,22,white)+oval(10,-6,36,29,white)+oval(46,4,26,18,white),k,fade(.84));
-  detail+=move('mist',cloud(757,219,.72)+cloud(383,476,.62)+cloud(812,567,.63));
+  detail+=move('mist',land==='traffic'?cloud(852,183,.65)+cloud(363,522,.51):
+   cloud(757,219,.72)+cloud(383,476,.62)+cloud(812,567,.63));
  }
  const top='<clipPath id="@terrain">'+path(edge,white)+'</clipPath>'+
  '<g clip-path="url(#@terrain)">'+move('groundScroll',floor)+'</g>'+line(edge,'#cad7e8',1.7)+
@@ -1306,6 +1319,7 @@ function roleCaption(r,m,mini){
 function halo(r,m){
  const src=r.id===m.fromId,dst=r.id===m.toId;
  if(!src&&!dst)return '';
+ if(r.craft&&m.corridor)return '';
  if(dst&&m.lost)return '';
  const tone=m.self||m.directed?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
  const pulse=shape=>dst&&m.directed?'':move(src?'emit':'arrive',shape);
@@ -1413,12 +1427,6 @@ function exchange(m,mini){
    m.arrow.endsWith(')')?line('M-18 -10L4 0L-18 10',c,5):m.arrow.endsWith('>>')?path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3):'');
 }
 function selfAction(r,m){
- if(m.action==='avoidLeft'||m.action==='avoidRight'){
-  // Lateral motion cue at the aircraft, never an arrow between actors.
-  const side=m.action==='avoidLeft'?-1:1;
-  return at(r.x,r.y-12,group('scale('+side+' 1)',rep(3,i=>at(62+i*31,0,
-    move('veer'+i,line('M-8 -13L5 0L-8 13',white,14)+line('M-8 -13L5 0L-8 13',teal,8))))));
- }
  if(flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
  if(r.craft && instrument(m.action)){
   return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73);
@@ -1427,24 +1435,105 @@ function selfAction(r,m){
  return at(x,y,move('float',dot(0,4,35,'#8393ad',fade(.22))+dot(0,0,35,white,'stroke="'+teal+'" stroke-width="3"')+
   icon(m.action,teal)+move('cycle',line('M-41 0A41 41 0 0 1 30 -28',teal,4)+path('M25 -36L38 -20L18 -25Z',teal))));
 }
-function scene(m,mini){
+// A branch choice belongs to the playing timeline, not to previews of its
+// siblings in the matrix. Keep only the traversed side past the join.
+function bindCorridor(rows,blocks){
+ const first=rows.find(m=>m.action==='avoidLeft'||m.action==='avoidRight');
+ if(!first)return;
+ const fork=first.conditions.findLast(c=>c.type==='alt');
+ const join=fork?blocks[fork.id].end+1:first.i+1;
+ const back=rows.find(m=>m.action==='recenter')?.i??rows.length;
+ const trip={side:0,returned:false};
+ for(const m of rows){
+  if(landscape(m.phase)!=='traffic')continue;
+  const side=m.action==='avoidLeft'?-1:m.action==='avoidRight'?1:0;
+  const part=side?'out':m.action==='recenter'?'back':m.i<join?'before':m.i<back?'follow':'after';
+  m.corridor={part,side,trip};
+ }
+}
+function selectCorridor(m){
+ if(!m?.corridor)return;
+ const {part,side,trip}=m.corridor;
+ if(part==='before'||part==='out')trip.side=side;
+ if(part!=='after')trip.returned=part==='back';
+}
+// Axonometric basis. Forward follows the AirCab nose towards the lower
+// right. Positive cross-track means aircraft-right, not screen-right.
+const slope=.42,lanePitch=130,advance=72,flightGap=41;
+function project(along,side){
+ return [along-side*lanePitch,slope*(along+side*lanePitch)];
+}
+function legFor(m){
+ const {part,side,trip}=m.corridor;
+ if(part==='out')return {from:0,to:side,start:0};
+ if(part==='before')return {from:0,to:0,start:0};
+ if(part==='back')return {from:trip.side,to:0,start:trip.side?advance:2*advance,unknown:!trip.side};
+ if(part==='after'&&trip.returned)return {from:0,to:0,start:2*advance};
+ return {from:trip.side,to:trip.side,start:trip.side?advance:0};
+}
+function lanePoint(leg,t){
+ // Continuous forward progress, zero lateral speed on entry and exit.
+ const u=leg.from===leg.to?0:t;
+ return project(leg.start+advance*u,leg.from+(leg.to-leg.from)*smooth(u));
+}
+function corridorMap(x,y,leg,mini){
+ const body=[],signs=[];
+ for(const side of [-1,0,1]){
+  const chosen=leg.to===side,ink=chosen?teal:'#596e9d';
+  const level=X=>y+slope*(X-x+2*lanePitch*side);
+  const X=944,Y=level(X);
+  const d='M271 '+level(271)+'L1016 '+level(1016);
+  body.push(line(d,white,56,fade(.94)),line(d,chosen?'#c8ede9':'#e1e8f6',50),
+   line(d,ink,chosen?3:2,'stroke-dasharray="15 11" opacity=".65" data-lane="'+side+'"'));
+  for(const a of [310,455,833]){
+   body.push(at(a,level(a),group('rotate('+(Math.atan(slope)*180/Math.PI)+')',
+    path('M-12 -10L10 0L-12 10L-6 0Z',ink)),chosen?1.16:.94));
+  }
+  if(!mini)signs.push(at(X,Y,rect(-57,-20,114,40,11,chosen?teal:white,'stroke="'+ink+'" stroke-width="2"')+
+   label(0,8,['左管道','中管道','右管道'][side+1],23,chosen?white:ink,700),1,'data-lane-sign="'+side+'"'));
+ }
+ function trace(curve){
+  // Cubic control points advance in thirds. This is exactly lanePoint(t).
+  const knot=(n,side)=>project(curve.start+advance*n/3,side).join(' ');
+  const d='M'+knot(0,curve.from)+'C'+knot(1,curve.from)+' '+knot(2,curve.to)+' '+knot(3,curve.to);
+  const [sx,sy]=lanePoint(curve,0),[ex,ey]=lanePoint(curve,1);
+  return at(x,y,line(d,white,15)+line(d,B,8,'data-course="1"'+(leg.unknown?' stroke-dasharray="10 10"':''))+
+   dot(sx,sy,7,white,'stroke="'+B+'" stroke-width="4"')+dot(ex,ey,10,B,'stroke="white" stroke-width="4"'));
+ }
+ const route=leg.unknown?trace({...leg,start:advance,from:-1})+trace({...leg,start:advance,from:1}):
+  leg.from!==leg.to?trace(leg):'';
+ return '<g clip-path="url(#@terrain)">'+body.join('')+'</g>'+route+signs.join('');
+}
+function scene(m,mini,leg){
  const world=m.world;
  if(!terrain.has(world))terrain.set(world,new Map());
  const maps=terrain.get(world),land=landscape(m.phase);
  if(!maps.has(land))maps.set(land,district(world,land));
- const roles=[...world.cast].sort((a,b)=>a.y-b.y);
- let output=maps.get(land)+sceneTitle(m,mini)+roles.map(r=>halo(r,m)).join('');
+ let output=maps.get(land)+sceneTitle(m,mini);
+ if(leg){
+  const craft=world.cast.find(r=>r.craft);
+  const x=craft.x-54,y=craft.y-30,[sx,sy]=lanePoint(leg,0);
+  output+=corridorMap(x,y,leg,mini);
+  // Route any following message to the actual aircraft position.
+  const shifted={...craft,x:x+sx,y:y+sy,cy:y+sy-69-flightGap,ly:y+sy+82};
+  m={...m,world:{...world,cast:world.cast.map(r=>r===craft?shifted:r)}};
+ }
+ const roles=[...m.world.cast].sort((a,b)=>a.y-b.y);
+ output+=roles.map(r=>halo(r,m)).join('');
+ const translate=(r,content)=>leg&&r.craft?move('traverse',content):content;
  for(const r of roles){
   const active=r.id===m.fromId||(!m.lost&&r.id===m.toId);
   const art=locationArt(r,m);
   const state=active?(m.self?'self':r.id===m.fromId?'from':m.directed?'object':'to'):'idle';
   const frozen=(!active||state==='object')&&!r.craft?art.replace(/data-m="[^"]+"/g,''):art;
-  output+=at(r.x,r.y,frozen,r.scale,'data-role="'+safe(r.id||'reference').replaceAll('@','&#64;')+'" data-state="'+state+'" opacity="'+(r.reference?.48:active||r.craft?1:.85)+'"');
+  const marker=leg&&r.craft?line('M0 -'+(66+flightGap)+'V0',white,6)+line('M0 -'+(66+flightGap)+'V0',B,2.8,dash)+
+   dot(0,0,13,white,'stroke="'+B+'" stroke-width="3" data-projection="1"')+dot(0,0,7,B):'';
+  output+=translate(r,at(r.x,r.y,frozen+marker,r.scale,'data-role="'+safe(r.id||'reference').replaceAll('@','&#64;')+'" data-state="'+state+'" opacity="'+(r.reference?.48:active||r.craft?1:.85)+'"'));
  }
  const actor=roles.find(r=>r.id===m.fromId);
  if(!m.self)output+=exchange(m,mini);
  if(m.self||m.directed)output+=selfAction(actor,m);
- return output+roles.map(r=>roleCaption(r,m,mini)).join('');
+ return output+roles.map(r=>translate(r,roleCaption(r,m,mini))).join('');
 }
 
 
@@ -1454,7 +1543,7 @@ function setFrame(ref,p){
  p=sat(p);const {m,groups,spin,bars,tracks}=ref, t=smooth((p-.07)/.84), turn=Math.sin(t*Math.PI), step=t*5*Math.PI;
  // Interpolate between the two recorded poses, including on direct seek.
  // The view tracks the fuselage along a route. Only a manoeuvre moves the ground.
- let airP=m.level+(m.endLevel-m.level)*t,dx=0,scroll=0,cross=0;
+ let airP=m.level+(m.endLevel-m.level)*t,dx=0,scroll=0;
  switch(m.action){
   case 'hover':airP+=.032*Math.sin(2*Math.PI*t);break;
   case 'align':dx=(m.title==='对准着陆点'?-56:42)*(1-t);break;
@@ -1466,19 +1555,19 @@ function setFrame(ref,p){
    airP+=.036*turn;
    break;
   }
-  case 'avoidLeft':case 'avoidRight':{
-   const side=m.action==='avoidLeft'?-1:1;
-   dx=side*104*turn;scroll=60*(t-.5);cross=side*71*t;break;
-  }
   case 'land':if(m.phase==='emergency')dx=109*(1-t)**2;break;
  }
 
  for(let [e,key,base] of groups){
    let tr='',alpha=1;
    switch(key){
-    case 'groundScroll':tr='translate('+scroll+' '+(-scroll*.4+cross)+')';break;
+    case 'groundScroll':tr='translate('+scroll+' '+(-scroll*.4)+')';break;
+    case 'traverse':{
+     const [x,y]=lanePoint(ref.leg,t),[x0,y0]=lanePoint(ref.leg,0);
+     tr='translate('+(x-x0)+' '+(y-y0)+')';break;
+    }
     case 'mist':tr='translate('+scroll*.48+' '+(-scroll*.19)+')';break;
-    case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP)+') scale(.69)';break;
+    case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP-(ref.leg?flightGap:0))+') scale(.69)';break;
     case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+(.82-airP*.26)+')';alpha=1-airP*.54;break;
     case 'wash':tr='translate(0 '+24*t+')';alpha=turn;break;
     case 'windsock':tr='rotate('+(7*Math.sin(t*9))+' 40 -133)';break;
@@ -1508,7 +1597,6 @@ function setFrame(ref,p){
     case 'beacon':alpha=.25+.75*Math.abs(Math.cos(2*Math.PI*t));break;
     case 'emit':case 'arrive':alpha=m.self?.18+.76*turn:key==='emit'?Math.max(0,.95-t*1.75):sat(2*t-1);break;
     default:{
-     if(key.startsWith('veer'))alpha=.28+.72*sat(4*t-Number(key.slice(4)));
      if(key.startsWith('zone'))alpha=.05+.5*Math.max(0,1-Math.abs(Number(key.slice(4))-t*5));
      const phase=Math.sin(step)*(key.endsWith('-1')?-1:1);
      if(key.startsWith('arm'))tr='rotate('+(phase*22)+')';
@@ -1530,14 +1618,17 @@ function render(svg,m,p,mini=false){
  if(!svg)return;
  if(!m){svg.replaceChildren();renderCache.delete(svg);['msg','from','to','phase'].forEach(k=>delete svg.dataset[k]);return;}
  let ref=renderCache.get(svg);
- if(!ref||ref.m!==m||ref.mini!==mini||!svg.firstChild){
+ const trip=m.corridor?.trip;
+ if(!ref||ref.m!==m||ref.mini!==mini||ref.side!==trip?.side||ref.returned!==trip?.returned||!svg.firstChild){
   let id='ucm'+(++serial)+'_';
   svg.setAttribute('viewBox','0 0 1080 '+m.world.height);
   svg.setAttribute('preserveAspectRatio','xMidYMid meet');
   svg.dataset.phase=m.phase;svg.dataset.msg=m.num;svg.dataset.from=m.fromId;svg.dataset.to=m.toId;svg.setAttribute('role','img');svg.setAttribute('aria-label',m.tag+' '+m.title+' '+m.actors);
-  svg.innerHTML=('<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+scene(m,mini)+'</g>').replaceAll('@',id);
+  const leg=trip?legFor(m):null;
+  svg.innerHTML=('<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+scene(m,mini,leg)+'</g>').replaceAll('@',id);
   let all=s=>[...svg.querySelectorAll(s)];
   ref={m,mini,groups:all('[data-m]').map(e=>[e,e.dataset.m,(e.getAttribute('transform')||'')+' ']),spin:all('[data-spin]'),bars:all('[data-bar]'),tracks:all('[data-track]')};
+  ref.leg=leg;ref.side=trip?.side;ref.returned=trip?.returned;
   ref.trace=svg.querySelector('[data-trace]');
   if(ref.trace)ref.distance=ref.trace.getTotalLength();
   renderCache.set(svg,ref);
@@ -1671,6 +1762,7 @@ function chooseBranch(state,id,index,deciding=false,finished=false,complete=fals
 }
 function branchBar(el,state,m,api){
  style();
+ selectCorridor(m);
  const {blocks}=structure(state);
  let n=navigation.get(state.steps);
  if(!n){n={};navigation.set(state.steps,n)}
