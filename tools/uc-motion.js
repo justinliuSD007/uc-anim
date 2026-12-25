@@ -74,7 +74,7 @@ function motor(x,y,i,live){
    rect(-26,18,53,4,2,flip<0?'#20c992':'#fa625c'))+
   line('M-16 -30H16M-15 30H15','#637186',2)+blade(-40,0)+oval(0,-41,18,4,'#1f2a3c'),1,'data-motor="'+i+'"');
 }
-function air(live=false,door=''){
+function air(live=false,door='',occupant=''){
  // The near runners, seat pans, glazing and pods are layered separately.
  const legs=undercarriage(true)+undercarriage(false);
  const struts=[
@@ -106,8 +106,10 @@ function air(live=false,door=''){
  }
  const interior=path(windowFrame,'#162134','#111924',5)+path('M548 223Q598 207 652 250Q702 287 731 343L723 391L612 382L553 316Z','#536277')+
    seat(590,245)+seat(548,238)+path('M577 348L657 361Q697 371 729 354L724 392L620 382Z','#4e4c50')+
-   line('M602 386Q671 402 729 399','#283649',6);
- const glass=path(windowFrame,'#162135','#0a1529',4,'fill-opacity=".28"')+
+   line('M602 386Q671 402 729 399','#283649',6)+
+   (occupant?group('',at(601,380,person('乘员',occupant==='board'||occupant==='inside'?'stand':'seat'),.86,'data-occupant="1"'),
+    occupant==='board'||occupant==='exit'?'data-m="occupant"':''):'');
+ const glass=path(windowFrame,'#162135','#0a1529',4,occupant?'fill-opacity=".08"':'fill-opacity=".28"')+
    path('M542 224Q598 212 645 238L578 353Q553 331 543 298Z','#a7c6e3','none',0,'fill-opacity=".33"')+
    path('M660 250L680 269L608 376L590 366Z',white,'none',0,'opacity=".16"')+
    path('M563 320L645 328Q659 329 665 349L584 341Q572 339 563 320Z',fill('ceramic'),'#273042',4)+line('M572 324l29 3 5 8 -27 -4Z',white,3)+
@@ -131,7 +133,7 @@ function person(role,action='stand',flip=false){
  const worker=/地勤|维修员|应急/.test(role), guest=/乘员/.test(role), pilot=/操控员/.test(role), dispatcher=/签派/.test(role);
  const coat=worker?fill('vest'):guest?'#b14883':pilot?fill('uniform'):dispatcher?'#344567':'#4c6689';
  const dark=worker?'#c88621':guest?'#833362':pilot?'#323878':'#273b5e', pants=guest?'#496f91':'#263753';
- const skin=fill('skin'), hair='#24324b',walk=action==='walk', seated=action==='seat';
+ const skin=fill('skin'), hair='#24324b',walk=action==='walk', seated=action==='seat'||action==='phone';
  function leg(side){
   let x=side*9, dy=side*3;
   return at(x,-72+dy,(seated?
@@ -150,6 +152,7 @@ function person(role,action='stand',flip=false){
  +(worker?path('M-20 -153Q-22 -178 1 -178Q19 -178 22 -162L32 -158L13 -155Z',fill('vest'))+line('M-19 -156L28 -158','#fff5b6',3):'');
  const pointing=action==='reach'||seated;
  function arm(far){
+   if(action==='phone')return '';
    const dx=far?14:-12, color=worker?'#354968':far?dark:coat;
    return at(dx,-119,line('M0 0L'+(pointing?13:-1)+' 26',color,13)+
      at(pointing?13:-1,26,line('M0 0L'+(pointing?28:8)+' '+(pointing?-11:23),color,11)+
@@ -212,6 +215,7 @@ function building(role){
 // Render intents from the actual action, not from a word in a command, report or guard.
 const guards={alt:'互斥分支',opt:'可选分支',loop:'循环',break:'中断条件',par:'并行',critical:'关键区段',rect:'区段'};
 const planCache=new WeakMap();
+const passenger=name=>name==='乘员'||name==='乘客';
 function interpret(m){
  const t=m.title, own=m.self;
  if(m.kind!=='msg')return m.kind;
@@ -235,8 +239,13 @@ function interpret(m){
    if(/^舱门机构.*开启/.test(t))return 'unseal';
    if(/^舱门机构.*关闭/.test(t))return 'seal';
  }
- if(own&&m.from==='乘员'&&!m.tag.startsWith('IF-')&&/^(乘员经正常出入通道登机|通过正常出入通道进入乘员舱)/.test(t))return 'board';
- if(own&&m.from==='乘员'&&!m.tag.startsWith('IF-')&&/^(乘员经正常出入通道离机|经正常出入通道离机)/.test(t))return 'exit';
+ if(own&&passenger(m.from)&&!m.tag.startsWith('IF-')){
+   if(/^(?:乘员经正常出入通道登机|通过正常出入通道进入乘员舱)/.test(t))return 'board';
+   if(/^(?:乘员经正常出入通道离机|经正常出入通道离机|通过应急撤离通道离开乘员舱|离开乘员舱)/.test(t))return 'exit';
+   if(/^发起应急通话请求/.test(t))return 'call';
+   if(/就座$/.test(t))return 'sit';
+ }
+ if((passenger(m.from)||passenger(m.to))&&/语音|通话/.test(t))return 'voice';
  if(own&&m.from==='GAC-A6'){
    if(/^向动力装置分配高压电能/.test(t))return 'distribute';
    if(/^操作界面传递/.test(t))return 'command';
@@ -349,7 +358,11 @@ function structure(state){
 function initialFlight(rows){
  const acts=new Set(rows.filter(m=>m.from==='GAC-A6'&&m.self&&!m.tag.startsWith('IF-')).map(m=>m.title));
  const has=x=>acts.has(x);
- let phase='station';
+ // A use case can start mid-flight. The opening loop is part of the
+ // sequence diagram, even when there is no take-off message in this UC.
+ const airborneCall=rows[0]?.conditions.some(c=>c.type==='loop'&&/^飞行全程|^飞行中/.test(c.guard))&&
+   rows.some(m=>m.action==='call');
+ let phase=airborneCall?'airborne':'station';
  if(!rows.some(m=>m.action==='lift')){
   if(has('执行紧急着陆')||has('根据迫降导引请求生成紧急着陆导引指令'))phase='urgent';
   else if(has('执行指点飞行'))phase='commanded';
@@ -411,7 +424,7 @@ function advanceFlight(m,state){
  if(m.action==='land'&&!level&&phase!=='emergency')state.phase=alternate?'alternateGround':'landed';
 }
 const phaseTitles={
- spool:'起飞准备',takeoff:'垂直起飞',climb:'爬升至巡航',cruise:'航路巡航',arrival:'末航路点',hold:'末点等待',hover:'悬停',
+ airborne:'飞行中',spool:'起飞准备',takeoff:'垂直起飞',climb:'爬升至巡航',cruise:'航路巡航',arrival:'末航路点',hold:'末点等待',hover:'悬停',
  final:'进近着陆',landed:'着陆区',select:'备降处置',alternate:'备降计划',divert:'备降航段',
  alternateFinal:'备降进近与着陆',alternateGround:'备降场地',urgent:'迫降处置',emergency:'紧急着陆',emergencyGround:'迫降现场',
  traffic:'空中避让',avoid:'管道避让',avoidHold:'避障悬停',manual:'远程操控',commanded:'远程指挥',vector:'指点飞行',
@@ -454,15 +467,33 @@ function plan(s){
  // Never carry a potential outcome from an optional/alternative path into its sibling.
  const boardAt=rows.findIndex(m=>m.action==='board'),exitAt=rows.findIndex(m=>m.action==='exit');
  const initial=initialFlight(rows);
- let states=[{...initial,inCabin:initial.level>0||boardAt<0&&(exitAt>=0||rows.some(m=>m.action==='lift'||m.action==='land'))}],prev=[];
+ const hasPassenger=world.cast.some(r=>passenger(r.name));
+ const intercom=rows.some(m=>m.action==='call');
+ const inCabin=hasPassenger&&boardAt<0&&(initial.level>0||exitAt>=0||rows.some(m=>m.action==='lift'||m.action==='land'));
+ const trip={leftAt:-1};
+ let states=[{...initial,inCabin,seated:inCabin}],prev=[];
  rows.forEach((m,i)=>{
    const path=input.steps[i].path||[];let k=0;
    while(k<path.length&&prev[k]===path[k])k++;
    states.length=k+1;while(states.length<=path.length)states.push({...states.at(-1)});
    const memory=states.at(-1);
    m.inCabin=memory.inCabin;
-   if(m.action==='board')memory.inCabin=true;
-   if(m.action==='exit'||(m.self&&m.from==='乘员'&&/离开乘员舱/.test(m.title)))memory.inCabin=false;
+   if(hasPassenger){
+     m.passengerTrip=trip;m.intercom=intercom;
+     m.seated=memory.seated;
+     if(m.action==='board'){
+       memory.inCabin=true;
+       memory.seated=false;
+     }
+     if(m.action==='sit')memory.seated=true;
+     if(m.action==='exit'){
+       memory.inCabin=memory.seated=false;
+       // The normal disembarkation loop ends with the traveller outside.
+       // An optional evacuation changes state only when actually visited.
+       if(m.conditions.length&&m.conditions.every(c=>c.type==='loop'&&/下机|离机/.test(c.guard)))
+         states[0].inCabin=states[0].seated=false;
+     }
+   }
    advanceFlight(m,memory);m.openDoor=!!memory.openDoor;
    if(m.action==='unseal')memory.openDoor=true;
    if(m.action==='seal')memory.openDoor=false;
@@ -709,6 +740,7 @@ function diagram(svg,state,height,onPick,{width=780,row=46,top=93}={}){
 
 function icon(action,c=B){
  switch(action){
+ case 'call':case 'voice':return rep(5,i=>{const h=[8,21,34,17,10][i];return line('M'+(i-2)*8+' '+(-h/2)+'v'+h,c,4)});
  case 'fence':return path('M-22 -10L-6 -22L18 -15L22 12L-4 19L-22 12Z','#fae7f5',M,3,'stroke-dasharray="5 4"');
  case 'route':case 'map':return path('M-23 -13L-9 -21L7 -12L23 -20V13L7 21L-9 12L-23 18Z','#e5ebfc',c,2)+line('M-9 -19V12M7 -10V19',c,1.5)+line('M-17 8L-6 -3L7 5L17 -8',M,3)+dot(17,-8,3,M);
  case 'radar':return dot(0,0,21,'none','stroke="'+c+'" stroke-width="2"')+dot(0,0,11,'none','stroke="'+c+'" stroke-width="1.5"')+move('sweep',path('M0 0L-20 -5A21 21 0 0 1 0 -21Z',c))+dot(12,-8,3,M);
@@ -832,6 +864,9 @@ function present(svg,m,p){
 const flightActs=new Set(['lift','prepareLift','decelerate','land','contact','avoidLeft','avoidRight','recenter','fly','thrust','rotorCheck','hover','align','approach']);
 // One floor plan per UC, independent of the current message and of play order.
 // A fixed camera lets an observer track a person even when the sender changes.
+// Scale the illustrations around their anchors. Step pins, captions,
+ // transfer arrows and route geometry keep their original coordinate system.
+const artScale=.87;
 const slots={
  west:[122,390,.78], east:[958,390,.76],
  nw:[174,135,.67], ne:[906,135,.67],
@@ -860,7 +895,7 @@ function mapCast(s){
   if(r.lead&&indoors.length)return ['east','se','gate'];
   if(r.craft)return ['apron'];
   if(r.lead)return ['west','sw','nw'];
-  if(/乘员/.test(r.name))return ['sw','gate'];
+  if(passenger(r.name))return ['sw','gate'];
   if(/其他空域|卫星/.test(r.name))return ['nw','ne'];
   if(/环境|服务器/.test(r.name))return ['ne','nw'];
   if(/场地/.test(r.name))return ['east','ne'];
@@ -890,8 +925,9 @@ function mapCast(s){
    else r.x=/维修主管/.test(r.name)&&indoors.length===1?300:396;
   }
   taken.add(r.slot);
+  if(!r.craft)r.scale*=artScale;
   r.cy=r.y-(r.craft?69:54*r.scale);
-  r.ly=r.y+(r.craft?82:66*r.scale);
+  r.ly=r.y+(r.craft?82:66*r.scale/artScale);
   r.width=Math.max(106,Math.min(257,Math.ceil(25*[...r.name].reduce((n,ch)=>n+(/[ -~]/.test(ch)?.61:1),0))+34))+(r.reference?64:0);
  }
  // Reserve room for the busiest exchange without moving anyone during replay.
@@ -981,7 +1017,7 @@ function terminal(roles){
   path('M25 9H202L253 -12V-1L202 20H25Z','#aec4e1')+
   path('M25 -8H202L253 -29V-12L202 9H25Z','#f7fbfe')+
   line('M30 5H202L253 -16','#6c9cd4',3)+foliage(51,-4,.56)):'';
- return at(0,y,inside+group('scale(.87 1)',sign)+rail+equipment,1,'data-terminal="1"');
+ return at(13,y,group('scale(.9 1)',inside+rail)+group('scale(.87 1)',sign)+equipment,1,'data-terminal="1"');
 }
 function sceneTitle(m,mini){
  const text=m.action==='recenter'?'返回中管道':phaseTitles[m.phase];
@@ -1052,9 +1088,9 @@ function district(world,land){
    if(!has('se')&&has('east'))vista+=hangar(852,584,.61);
    if(!has('east'))vista+=hangar(952,401,.65);
   }
-  vista+=at(546,162,hall(-31,9,.55,3)+at(43,4,tower(),.63));
-  if(!has('gate'))vista+=gardens(527,671,.68);
-  detail+=apronLight(apron.x-163,apron.y+68)+apronLight(apron.x+163,apron.y+68)+at(apron.x,apron.y+3,pad(.74));
+  vista+=at(546,162,hall(-31,9,.55,3)+at(43,4,tower(),.63),artScale);
+  if(!has('gate'))vista+=gardens(527,671,.56);
+  detail+=apronLight(apron.x-145,apron.y+60)+apronLight(apron.x+145,apron.y+60)+at(apron.x,apron.y+3,pad(.74*artScale));
  }else if(forest){
   floor+=rollingHills();
   if(land==='valley')floor+=cropFields(437,635,.82)+cropFields(704,632,.81)+hall(783,548,.39,2);
@@ -1063,9 +1099,9 @@ function district(world,land){
    rep(7,i=>fir(312+i*36,594+i*14,.64+(i%2)*.25))+rep(6,i=>fir(856+i*22,299+i*9,.56+(i%2)*.21));
  }else if(land==='suburb'){floor+=outskirts()+gardens(493,149,.88);vista+=move('groundScroll',city(691,170,.6))}
  else{
-  if(land!=='traffic')vista+=move('groundScroll',city(568,161,.62));
+  if(land!=='traffic')vista+=move('groundScroll',city(568,161,.50));
   floor+=avenue('M122 789L1097 399M-6 366L1094 806')+
-   park(732,603,.57)+park(483,529,.47)+city(342,609,.64)+gardens(712,673,.62);
+   park(732,603,.48)+city(342,609,.53)+gardens(712,673,.54);
   if(land!=='traffic')floor+=hall(891,560,.53,7);
  }
  if(!port&&!meadow){
@@ -1093,14 +1129,56 @@ function otherAircraft(){
  path('M-43 -14L-84 -62L-104 -69L-91 -31Z',cobalt)+path('M-12 -4L53 -55L79 -54L26 3L7 14L-62 42L-86 37Z','#bbcde9','#6383b1',2)+
  path('M62 11L84 18L75 23L57 17Z',N)+rep(4,i=>dot(-33+i*10,-8+i*3,2.6,N)),1.14));
 }
-function cabinSeat(){
- return shade(-1,0,126,27)+prism(0,22,91,89,9,white,'#c0cde0','#8096bc')+
-  path('M-83 -16V-119Q-83 -198 -18 -178L71 -146L80 -31L31 -17Z','#d3dfef','#abbedd',3)+
-  group('matrix(.95 .34 0 1 35 -106)',rect(-30,-47,65,84,24,white)+rect(-24,-41,53,72,20,'#8cb4df')+
-   path('M-21 5Q-10 -24 0 -10Q24 -8 25 9L24 15H-21Z','#e0ecfb'))+
-  prism(-12,-17,46,39,18,'#a4accf','#6a75a9','#6b7cad')+line('M-36 -51L-48 -113','#6774a2',32)+
-  at(-15,31,person('乘员','seat'),1.06)+path('M-51 -48L-3 -35L-7 -19L-55 -30Z','#405481')+
-  line('M-48 -49L-3 -37','#adbbdb',6);
+function cabinView(r,m,active){
+ const tone=active?(m.self||m.directed?teal:r.id===m.fromId?B:M):'#879ec8';
+ const inCall=m.action==='call', voice=m.action==='voice'&&active&&!m.lost&&/发话|语音|舱内需求通话/.test(m.title);
+ const receiving=m.toId===r.id;
+ const seated=m.seated||m.action==='sit';
+ const wall=path('M-121 -47L-38 -169L113 -129L119 -8L14 24L-119 -10Z','#d9e6fa')+
+   group('matrix(.98 .27 0 1 45 -108)',rect(-32,-41,69,83,24,white)+rect(-26,-35,57,71,20,'#8cb4df')+
+    path('M-25 -5Q-15 -20 0 -9Q20 -10 30 4V20H-25Z','#f6fbff')+path('M-25 9L12 2L30 11V28H-25Z','#9fbbdc'))+
+   path('M-114 -7L13 -44L130 -15L69 57L-98 57Z','#aebfdc')+
+   path('M-119 -48L-91 -164L-48 -169L-75 -12L-109 13Z','#eef4ff');
+ const chair=prism(-26,-19,47,40,17,'#acbada','#6476a3','#536692')+
+   line('M-48 -48L-61 -111','#52618d',31)+line('M-42 -53L-55 -111','#8292bd',23);
+ const occupant=seated?at(-20,31,person('乘员',m.intercom?'phone':'seat'),1.06)+
+   path('M-63 -46L-10 -33L-9 -20L-59 -32Z','#36466d')+line('M-59 -47L-9 -34','#aec4de',6):
+   at(0,13,person('乘员'),.95);
+ const device=group('matrix(.95 .24 0 1 26 -71)',
+    rect(-16,-12,47,48,7,'#556588')+rect(-15,-15,46,47,7,white)+
+    rect(-10,-10,36,35,5,'#24375b')+dot(8,7,10,inCall?M:'#7393c0')+
+    line('M5 2q-4 6 7 10',white,2.5)+
+    (inCall?move('request',dot(8,7,15,'none','stroke="'+M+'" stroke-width="3"')):''));
+ const arm=m.intercom?at(-32,-95,group(inCall?'':'rotate(17)',
+   line('M0 0L19 26','#b14883',14)+at(19,26,group(inCall?'':'rotate(36)',
+   line('M0 0H30','#a73c79',12)+line('M30 0h10','#f6b58f',9)+line('M39 0h8','#ffcca8',5),inCall?'data-m="finger"':'')),
+   inCall?'data-m="dialArm"':'')):'';
+ const wave=voice?at(31,-110,group(receiving?'translate(20 0) scale(-1 1)':'',move('voice',rep(3,i=>line('M'+i*8+' '+(-6-i*5)+'q'+(8+i*4)+' '+(6+i*5)+' 0 '+(12+i*10),teal,4))))):'';
+ const border=dot(0,0,112,'#d7e4fa','stroke="white" stroke-width="12"')+
+   dot(0,0,111,'none','stroke="'+tone+'" stroke-width="'+(active?6:3)+'"');
+ const scene='<clipPath id="@inside"><circle r="107"/></clipPath>'+
+   '<g clip-path="url(#@inside)">'+at(0,75,wall+chair+occupant+(m.intercom?device:'')+arm+wave)+'</g>';
+ const head=rect(-53,-127,106,37,16,tone)+label(0,-101,'舱内',25,white,650);
+ return at(0,-91,border+scene+head,1,'data-cabin="'+(seated?'seated':'inside')+'"');
+}
+function cabinDetail(m){
+ if(!m.inCabin||m.action==='exit')return m;
+ const cast=m.world.cast.map(r=>{
+  if(!passenger(r.name))return r;
+  const big=r.slot==='east'&&m.world.cast.length<=3;
+  const x=big?898:r.x,y=big?445:r.y,scale=big?1.42*artScale:r.scale*1.12;
+  return {...r,cabin:true,x,y,scale,cy:y-91*scale,ly:y+34*scale+27,radius:112*scale};
+ });
+ return {...m,world:{...m.world,cast}};
+}
+function magnifier(m){
+ const guest=m.world.cast.find(r=>r.cabin);
+ if(!guest)return '';
+ const plane=m.world.cast.find(r=>r.craft);
+ const x=guest.x,y=guest.cy,R=guest.radius-2;
+ // The two edges are tangents to the enlarged view, never message arrows.
+ const a=plane.x+6*artScale,b=plane.y-69-10*artScale-72*m.level;
+ return '<path data-m="lens" data-detail="'+[a,b,x,y,R].join(' ')+'" fill="#c4d2f0" fill-opacity=".52" stroke="#97add2" stroke-width="2"/>';
 }
 function fieldStation(m){
  const remote=!['arrival','refuge','port'].includes(landscape(m.phase));
@@ -1129,15 +1207,15 @@ function locationArt(r,m){
   const scan=act==='rotorCheck'?rep(6,i=>at([-96,50,-179,161,-84,115][i],[-116,-116,-90,-90,-71,-71][i],
     oval(0,0,55,27,'#d59fed','stroke="'+M+'" stroke-width="4"'),1,'data-m="zone'+i+'"')):'';
   const wash=act==='thrust'?rep(4,i=>at(-139+90*i,-63,move('wash',line('M0 0v50m-6 -8l6 9 6 -9','#7692c3',4,dash)))):'';
-  return move('shadow',shade(0,0,175,39))+wash+move('air',air(flying,hatch)+scan);
+  return move('shadow',shade(0,0,175,39))+wash+move('air',air(flying,hatch,board?m.action:m.inCabin?(m.seated||m.action==='sit'?'seat':'inside'):'')+scan);
  }
  if(/操控员|签派员|维护升级终端|遥控站/.test(role))return at(0,-3,consoleUnit(role,act),.78);
  if(/服务站|服务器|仓库|补能/.test(role))return at(0,-2,system(role),role.includes('云')?.66:.77);
  if(/其他空域/.test(role))return otherAircraft();
- if(role==='乘员' && m.inCabin && act!=='exit' && act!=='board')return cabinSeat();
+ if(r.cabin)return cabinView(r,m,active);
  if(/起降场/.test(role))return fieldStation(m);
  if(/局方|空域属地|环境|导航系统|运营方|^高域$/.test(role))return at(0,-2,building(role),.81);
- if(role==='乘员'&&['board','exit'].includes(act))return move('walker',shade(0,2,50,11)+person(role,'walk',act==='exit'));
+ if(passenger(role)&&['board','exit'].includes(act))return move('walker',shade(0,2,50,11)+person(role,'walk',act==='exit'));
  const left=r.x>540;
  return group(left?'scale(-1 1)':'',crew(role,active));
 }
@@ -1166,14 +1244,14 @@ function roleCaption(r,m,mini){
 function halo(r,m){
  const src=r.id===m.fromId,dst=r.id===m.toId;
  if(!src&&!dst)return '';
- if(r.craft&&m.corridor)return '';
+ if(r.cabin||r.craft&&m.corridor)return '';
  if(dst&&m.lost)return '';
- const tone=m.self||m.directed?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
+ const tone=m.self||m.directed?teal:src?B:M,rx=r.craft?155:122*r.scale, ry=r.craft?54:44*r.scale;
  const pulse=shape=>dst&&m.directed?'':move(src?'emit':'arrive',shape);
  if(r.craft&&!['port','arrival','refuge'].includes(landscape(m.phase))){
   const arc='M-106 -8Q-110 18 0 18T106 -8';
   return at(r.x,r.y+6,line(arc,white,8)+line(arc,tone,4)+
-    pulse(at(0,7,line(arc,tone,3),1.15)));
+    pulse(at(0,7,line(arc,tone,3),1.15)),artScale);
  }
  return at(r.x,r.y+8,oval(0,0,rx+7,ry+4,tone,'fill-opacity=".09" stroke="#fff" stroke-width="8"')+
  oval(0,0,rx+7,ry+4,'none','stroke="'+tone+'" stroke-width="5"')+
@@ -1203,7 +1281,7 @@ function signalRoute(m){
   const w=r.width/2+(r===A?69:r===Z?46:28)+((m.directed||m.lost)&&(r===A||r===Z)?12:0);
   blocks.push([r.x-w,r.ly-51,r.x+w,r.ly+(r.lead?81:51)]);
   // A path that approaches a person from behind must go around the face as well.
-  if(/乘员|地勤|维修员|维修主管|飞行主管|应急/.test(r.name)){
+  if(!r.cabin&&/乘员|地勤|维修员|维修主管|飞行主管|应急/.test(r.name)){
    const h=r.y-154*r.scale;
    blocks.push([r.x-43,h-40,r.x+43,h+40]);
   }
@@ -1212,7 +1290,7 @@ function signalRoute(m){
    blocks.push([x-38,y-36,x+38,y+36]);
   }
   if(r!==A&&r!==Z){
-   const d=r.craft?163:/乘员|地勤|主管|维修员/.test(r.name)?59:106*r.scale;
+   const d=r.cabin?r.radius:r.craft?163*artScale:/乘员|地勤|主管|维修员/.test(r.name)?59*artScale:106*r.scale;
    blocks.push([r.x-d,r.y-(r.craft?(m.airborne?298:227):167*r.scale),r.x+d,r.y+11]);
   }
  }
@@ -1244,8 +1322,8 @@ function signalRoute(m){
  function trim(i,j,r){
   const p=points[i],q=points[j],d=dist(p,q)||1;
   // End the shaft at the visible object, not at the outside of its halo.
-  const inset=r.craft?53:/乘员|地勤|维修员|主管/.test(r.name)?28:54*r.scale;
-  const cut=m.lost&&r===Z?Math.min(d*.43,inset+38):Math.min(d*.23,inset);
+  const inset=r.cabin?r.radius+6:r.craft?53*artScale:/乘员|地勤|维修员|主管/.test(r.name)?28*artScale:54*r.scale;
+  const cut=m.lost&&r===Z?Math.min(d*.43,inset+38):Math.min(d*(r.cabin?.48:.23),inset);
   return [p[0]+(q[0]-p[0])*cut/d,p[1]+(q[1]-p[1])*cut/d];
  }
  points[0]=trim(0,1,A);
@@ -1274,13 +1352,13 @@ function exchange(m,mini){
    m.arrow.endsWith(')')?line('M-18 -10L4 0L-18 10',c,5):m.arrow.endsWith('>>')?path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3):'');
 }
 function selfAction(r,m){
- if(flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
+ if(r.cabin||flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
  if(r.craft && instrument(m.action)){
-  return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73);
+  return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73*artScale);
  }
- const x=r.craft?r.x+138:r.indoor?r.x+136:r.x+(r.x>540?-1:1)*94*r.scale,y=r.craft?r.cy+34:r.cy-61*r.scale;
+ const x=r.craft?r.x+127:r.indoor?r.x+126:r.x+(r.x>540?-1:1)*109*r.scale,y=r.craft?r.cy+34:r.cy-61*r.scale;
  return at(x,y,move('float',dot(0,4,35,'#8393ad',fade(.22))+dot(0,0,35,white,'stroke="'+teal+'" stroke-width="3"')+
-  icon(m.action,teal)+move('cycle',line('M-41 0A41 41 0 0 1 30 -28',teal,4)+path('M25 -36L38 -20L18 -25Z',teal))));
+  icon(m.action,teal)+move('cycle',line('M-41 0A41 41 0 0 1 30 -28',teal,4)+path('M25 -36L38 -20L18 -25Z',teal))),artScale);
 }
 // A branch choice belongs to the playing timeline, not to previews of its
 // siblings in the matrix. Keep only the traversed side past the join.
@@ -1297,6 +1375,14 @@ function bindCorridor(rows,blocks){
   const part=side?'out':m.action==='recenter'?'back':m.i<join?'before':m.i<back?'follow':'after';
   m.corridor={part,side,trip};
  }
+}
+// Committing the actual step, unlike drawing a matrix tile, remembers an
+// evacuation across the optional fragment's join. Seeking back clears it.
+function selectPassenger(m){
+ const p=m?.passengerTrip;
+ if(!p)return;
+ if(m.i<=p.leftAt||m.action==='board')p.leftAt=-1;
+ if(m.action==='exit')p.leftAt=m.i;
 }
 function selectCorridor(m){
  if(!m?.corridor)return;
@@ -1365,6 +1451,8 @@ function scene(m,mini,leg){
   const shifted={...craft,x:x+sx,y:y+sy,cy:y+sy-69-flightGap,ly:y+sy+82};
   m={...m,world:{...world,cast:world.cast.map(r=>r===craft?shifted:r)}};
  }
+ m=cabinDetail(m);
+ output+=magnifier(m);
  const roles=[...m.world.cast].sort((a,b)=>a.y-b.y);
  output+=roles.map(r=>halo(r,m)).join('');
  const translate=(r,content)=>leg&&r.craft?move('traverse',content):content;
@@ -1414,8 +1502,8 @@ function setFrame(ref,p){
      tr='translate('+(x-x0)+' '+(y-y0)+')';break;
     }
     case 'mist':tr='translate('+scroll*.48+' '+(-scroll*.19)+')';break;
-    case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP-(ref.leg?flightGap:0))+') scale(.69)';break;
-    case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+(.82-airP*.26)+')';alpha=1-airP*.54;break;
+    case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP-(ref.leg?flightGap:0))+') scale('+(.69*artScale)+')';break;
+    case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+((.82-airP*.26)*artScale)+')';alpha=1-airP*.54;break;
     case 'wash':tr='translate(0 '+24*t+')';alpha=turn;break;
     case 'windsock':tr='rotate('+(7*Math.sin(t*9))+' 40 -133)';break;
     case 'cycle':tr='rotate('+(t*315)+')';break;
@@ -1424,12 +1512,26 @@ function setFrame(ref,p){
      tr='translate('+pt.x+' '+pt.y+') scale('+(.56+.44*turn)+')';
      alpha=m.lost?sat((.9-t)*6):.09+.91*Math.min(1,turn*3);break;
     }
+    case 'lens':{
+     const [a,b,x,y,R]=ref.detail,ax=a+dx*.53,ay=b-72*(airP-m.level);
+     const angle=Math.atan2(ay-y,ax-x),arc=Math.acos(Math.min(1,R/Math.hypot(ax-x,ay-y)));
+     const edge=u=>[x+R*Math.cos(u),y+R*Math.sin(u)].join(' ');
+     e.setAttribute('d','M'+ax+' '+ay+'L'+edge(angle-arc)+'L'+edge(angle+arc)+'Z');break;
+    }
+    case 'dialArm':tr='rotate('+(17*(1-smooth(t/.48)))+')';break;
+    case 'finger':{
+     const u=smooth(t/.48);
+     tr='rotate('+(36-29*u)+')';break;
+    }
+    case 'request':tr='translate(8 7) scale('+(1+.43*smooth((t-.46)/.54))+') translate(-8 -7)';alpha=smooth((t-.4)/.16)*(1-.67*smooth((t-.72)/.28));break;
+    case 'voice':alpha=.45+.55*Math.abs(Math.sin(3*Math.PI*t));break;
+    case 'occupant':alpha=smooth(((m.action==='exit'?1-t:t)-.8)/.16);break;
     case 'walker':{
      const r=m.world.cast.find(r=>r.id===m.fromId);
      const q=m.action==='exit'?1-t:t;
      const apron=m.world.cast.find(r=>r.slot==='apron');
      const x=(apron.x-30-r.x)*q/r.scale,y=((apron.y+17-r.y)*q-21*smooth((q-.74)/.26)-2*Math.abs(Math.sin(step)))/r.scale;
-     tr='translate('+x+' '+y+') scale('+(1-.38*q)+')';break;
+     tr='translate('+x+' '+y+') scale('+(1-.38*q)+')';alpha=1-smooth((q-.78)/.16);break;
     }
     case 'unseal':case 'seal':{const q=key==='seal'?1-t:t;tr='matrix('+(1-.61*q)+' '+.08*q+' 0 1 '+246*q+' '+(-50*q)+')';alpha=1-.32*q;break;}
     case 'relay':tr='translate('+52*t+' 0)';break;
@@ -1466,16 +1568,18 @@ function render(svg,m,p,mini=false){
  if(!m){svg.replaceChildren();renderCache.delete(svg);['msg','from','to','phase'].forEach(k=>delete svg.dataset[k]);return;}
  let ref=renderCache.get(svg);
  const trip=m.corridor?.trip;
- if(!ref||ref.m!==m||ref.mini!==mini||ref.side!==trip?.side||ref.returned!==trip?.returned||!svg.firstChild){
+ const exited=m.passengerTrip?.leftAt>=0&&m.i>m.passengerTrip.leftAt;
+ if(!ref||ref.exited!==exited||ref.m!==m||ref.mini!==mini||ref.side!==trip?.side||ref.returned!==trip?.returned||!svg.firstChild){
   let id='ucm'+(++serial)+'_';
   svg.setAttribute('viewBox','0 0 1080 '+m.world.height);
   svg.setAttribute('preserveAspectRatio','xMidYMid meet');
   svg.dataset.phase=m.phase;svg.dataset.msg=m.num;svg.dataset.from=m.fromId;svg.dataset.to=m.toId;svg.setAttribute('role','img');svg.setAttribute('aria-label',m.tag+' '+m.title+' '+m.actors);
   const leg=trip?legFor(m):null;
-  svg.innerHTML=('<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+scene(m,mini,leg)+'</g>').replaceAll('@',id);
+  svg.innerHTML=('<defs>'+defs+'</defs><g stroke-linecap="round" stroke-linejoin="round">'+scene(exited?{...m,inCabin:false}:m,mini,leg)+'</g>').replaceAll('@',id);
   let all=s=>[...svg.querySelectorAll(s)];
   ref={m,mini,groups:all('[data-m]').map(e=>[e,e.dataset.m,(e.getAttribute('transform')||'')+' ']),spin:all('[data-spin]'),bars:all('[data-bar]'),tracks:all('[data-track]')};
-  ref.leg=leg;ref.side=trip?.side;ref.returned=trip?.returned;
+  ref.exited=exited;ref.leg=leg;ref.side=trip?.side;ref.returned=trip?.returned;
+  ref.detail=ref.groups.find(([,key])=>key==='lens')?.[0].dataset.detail.split(' ').map(Number);
   ref.trace=svg.querySelector('[data-trace]');
   if(ref.trace)ref.distance=ref.trace.getTotalLength();
   renderCache.set(svg,ref);
@@ -1609,7 +1713,7 @@ function chooseBranch(state,id,index,deciding=false,finished=false,complete=fals
 }
 function branchBar(el,state,m,api){
  style();
- selectCorridor(m);
+ selectCorridor(m);selectPassenger(m);
  const {blocks}=structure(state);
  let n=navigation.get(state.steps);
  if(!n){n={};navigation.set(state.steps,n)}
@@ -1886,5 +1990,19 @@ function replay(svg){
  const el=svg?.closest('.um-shell'),r=el&&attached.get(el.parentElement);
  if(r&&r.current)r.replay();
 }
-window.UCMotion={timing,pose,stepMS,present,holdControl,branchBar,route,atEnd,forward,closeFlow,timeline,plan,diagram,direction,caption,render,deck,attach,release,replay};
+function position(state){
+ const m=plan(state)[state.i],track=m?.corridor?.trip,pax=m?.passengerTrip;
+ if(!track&&!pax)return null;
+ return {step:state.i,side:track?.side,returned:track?.returned,leftAt:pax?.leftAt};
+}
+function restorePosition(state,saved){
+ if(!saved||saved.step!==state.i)return;
+ const m=plan(state)[state.i],track=m?.corridor?.trip,pax=m?.passengerTrip;
+ if(track&&[-1,0,1].includes(saved.side)){
+   track.side=saved.side;track.returned=!!saved.returned;
+ }
+ if(pax&&Number.isInteger(saved.leftAt)&&saved.leftAt>=0&&saved.leftAt<state.i&&plan(state)[saved.leftAt]?.action==='exit')
+   pax.leftAt=saved.leftAt;
+}
+window.UCMotion={position,restorePosition,timing,pose,stepMS,present,holdControl,branchBar,route,atEnd,forward,closeFlow,timeline,plan,diagram,direction,caption,render,deck,attach,release,replay};
 })();

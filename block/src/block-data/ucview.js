@@ -575,8 +575,9 @@
       window.UcPlay.mount(box, src || "", {
         resumeAt: resumeAt, single:typeof at==="number",
         speed: resumeSpeed || 1,
-        onEnd: function(step, speed){
-          playBreak[u.id] = { step: step, speed: speed || 1,source:src };
+        position: typeof at==='number' ? null : bp?.position,
+        onEnd: function(step, speed, position){
+          playBreak[u.id] = { step: step, speed: speed || 1,source:src,position };
           if (typeof toast === "function") toast("已结束播放，可点「断点续播」继续", false);
         },
         onClose: function(){

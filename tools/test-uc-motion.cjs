@@ -82,6 +82,31 @@ assert(many[0].world.cast.every(r=>r.ly<many[0].world.height));
 const cabin=frames(['sequenceDiagram','actor X as 乘员','participant A as GAC-A6','alt 登机',
   'X->>X: 通过正常出入通道进入乘员舱','X->>A: 就座','else 取消','X->>X: 等候','end'].join('\n'));
 assert.deepEqual(cabin.map(m=>m.inCabin),[false,true,false]);
+// The diagram can begin in flight. A request is not a boarding action.
+const paxScenario=body=>frames(['sequenceDiagram','actor P as 乘员','participant A as GAC-A6',...body].join('\n'));
+const callRows=paxScenario(['loop 飞行全程，按配置周期','A-)P: 通话可用状态','end',
+ 'P->>P: 发起应急通话请求','P->>A: 应急通话请求信息','A-->>P: 操控员回应语音']);
+assert(callRows.every(m=>m.airborne&&m.inCabin&&m.seated));
+assert.deepEqual(callRows.slice(1).map(m=>m.action),['call','voice','voice']);
+const cabinSVG={dataset:{},setAttribute(){},querySelector(){return null},querySelectorAll(){return []}};
+UCMotion.render(cabinSVG,callRows[1],.65);
+for(const key of ['data-occupant="1"','data-cabin="seated"','data-m="lens"','data-m="dialArm"'])
+ assert(cabinSVG.innerHTML.includes(key),key);
+assert(!cabinSVG.innerHTML.includes('data-m="walker"'));
+assert.equal((cabinSVG.innerHTML.match(/data-role="P"/g)||[]).length,1);
+assert.equal(paxScenario(['P->>P: 发起应急通话请求'])[0].airborne,false);
+const travel=paxScenario(['P->>P: 通过正常出入通道进入乘员舱','P->>A: 乘员经正常出入通道登机',
+ 'P->>P: 按座位编号就座','loop 下机进行中','A->>P: 乘员经正常出入通道离机',
+ 'P->>P: 经正常出入通道离机并进入安全区','end','A->>A: 清点人数']);
+assert.deepEqual(travel.map(m=>m.inCabin),[false,true,true,true,true,false]);
+assert.deepEqual(travel.map(m=>m.seated),[false,false,false,true,true,false]);
+const evacuation=paxScenario(['A->>A: 执行紧急着陆','opt 需要应急撤离',
+ 'A->>A: 提供乘员离开乘员舱的应急撤离通道','P->>P: 通过应急撤离通道离开乘员舱','A->>P: 乘员应急撤离','end','A->>A: 汇总状态']);
+assert.deepEqual(evacuation.map(m=>m.inCabin),[true,true,true,false,true]);
+assert.equal(evacuation[2].action,'exit');
+assert(!evacuation[1].airborne);
+console.log('Cabin location, entry, seating and exit tests passed');
+
 console.log('UC full scene tests passed');
 
 
@@ -160,6 +185,22 @@ const forward=([x,y])=>x+y/.42, lateral=([x,y])=>y/.42-x;
 assert(lateral(shifts[0])<0 && lateral(shifts[1])>0);
 assert(forward(shifts[0])>0 && Math.abs(forward(shifts[0])-forward(shifts[1]))<1e-6);
 assert.deepEqual(laneFrame(avoidance[3],1),[0,0]);
+// A new player instance for the same diagram must not lose the side at a join.
+function newTrip(){
+ const src=['sequenceDiagram','participant A as GAC-A6','alt 左','A->>A: 执行左管道避让',
+  'else 右','A->>A: 执行右管道避让','end','A->>A: 显示状态'].join('\n');
+ return {...UCMotion.timeline(SeqView.parse(src),src),i:2};
+}
+for(const side of [-1,0,1]){
+ const before=newTrip(),after=newTrip();
+ UCMotion.plan(before)[2].corridor.trip.side=side;
+ const snapshot=UCMotion.position(before);
+ UCMotion.restorePosition(after,snapshot);
+ assert.equal(UCMotion.position(after).side,side);
+ const different=newTrip();different.i=0;
+ UCMotion.restorePosition(different,snapshot);
+ assert.equal(UCMotion.position(different).side,0);
+}
 const home=flightSteps(['A->>A: 执行左管道避让','A->>A: 按回中指令从左或右管道返回中管道'])[1];
 assert.equal(home.action,'recenter');
 for(const side of [-1,1]){
