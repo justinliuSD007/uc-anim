@@ -83,3 +83,20 @@ const cabin=frames(['sequenceDiagram','actor X as 乘员','participant A as GAC-
   'X->>X: 通过正常出入通道进入乘员舱','X->>A: 就座','else 取消','X->>X: 等候','end'].join('\n'));
 assert.deepEqual(cabin.map(m=>m.inCabin),[false,true,false]);
 console.log('UC full scene tests passed');
+
+
+// A busy route gets more room on screen. The layout stays fixed through the return.
+const busy = frames([
+  'sequenceDiagram', 'box 主执行者', 'actor O as 操控员','end',
+  'participant A as GAC-A6','participant F as 机队服务站',
+  'O->>A: 操作请求','A-->>O: 请求回执','F->>A: 通知'
+].join('\n'));
+const position=id=>busy[0].world.cast.find(r=>r.id===id);
+assert.equal(busy[0].world,busy[1].world);
+assert(position('A').x-position('O').x>position('F').x-position('A').x);
+for(const r of busy[0].world.cast) {
+  assert(r.x-r.width/2>=20 && r.x+r.width/2<=1060);
+  assert(r.ly+22<busy[0].world.height);
+}
+assert(busy[1].dash&&busy[0].fromId===busy[1].toId);
+console.log('UC transmission spacing tests passed');

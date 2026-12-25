@@ -430,10 +430,10 @@ const flightActs=new Set(['lift','land','fly','thrust','rotorCheck','hover','ali
 // One floor plan per UC, independent of the current message and of play order.
 // A fixed camera lets an observer track a person even when the sender changes.
 const slots={
- west:[148,379,.90], east:[932,379,.86],
- nw:[257,158,.75], ne:[823,158,.75],
- sw:[298,609,.81], se:[782,609,.81], gate:[540,697,.78],
- apron:[540,408,1]
+ west:[122,390,.78], east:[958,390,.76],
+ nw:[174,135,.67], ne:[906,135,.67],
+ sw:[210,649,.72], se:[870,649,.72], gate:[540,709,.69],
+ apron:[540,412,1]
 };
 const lanes=['east','sw','ne','se','nw','gate','west'];
 function mapCast(s){
@@ -470,10 +470,34 @@ function mapCast(s){
    r.slot='extra'+extra;r.x=140+(extra%4)*267;r.y=906+floor(extra/4)*223;r.scale=.78;extra++;
   }else [r.x,r.y,r.scale]=slots[r.slot];
   taken.add(r.slot);
-  r.cy=r.y-(r.craft?74:54*r.scale);
-  r.ly=r.y+(r.craft?89:66*r.scale);
+  r.cy=r.y-(r.craft?69:54*r.scale);
+  r.ly=r.y+(r.craft?82:66*r.scale);
   r.width=Math.max(106,Math.min(257,Math.ceil(25*[...r.name].reduce((n,ch)=>n+(/[ -~]/.test(ch)?.61:1),0))+34))+(r.reference?64:0);
  }
+ // Reserve room for the busiest exchange without moving anyone during replay.
+ const plane=cast.find(r=>r.slot==='apron');
+ const byId=new Map(cast.map(r=>[r.id,r]));
+ let balance=0,total=0;
+ for(const st of s.steps){
+  if(st.kind!=='msg'||st.frm===st.to)continue;
+  const first=byId.get(st.frm),last=byId.get(st.to);
+  if(!first||!last)continue;
+  const other=first===plane?last:last===plane?first:null;
+  if(other){
+   balance+=Math.sign(plane.x-other.x);
+   total++;
+  }
+ }
+ const limit=taken.has('east')?48:cast.length<=3?106:76;
+ if(total)plane.x+=Math.round(limit*balance/total);
+ // Keep the main actor clear of the neighbouring upper station when they exchange messages.
+ const nw=cast.find(r=>r.slot==='nw'),west=cast.find(r=>r.slot==='west');
+ if(nw&&west&&!taken.has('ne')&&s.steps.some(st=>st.kind==='msg'&&
+    ((st.frm===nw.id&&st.to===west.id)||(st.frm===west.id&&st.to===nw.id)))){
+  nw.slot='ne';nw.x=slots.ne[0];
+ }
+ // Wide badges, including the send/receive suffix, stay inside the stage.
+ for(const r of cast)r.x=Math.max(r.width/2+27,Math.min(1080-r.width/2-27,r.x));
  return {cast,height:790+Math.ceil(extra/4)*223};
 }
 const cobalt='#526bc5',teal='#237F83';
@@ -509,31 +533,32 @@ function apronLight(x,y){
 }
 function district(world){
  const has=k=>world.cast.some(r=>r.slot===k);
- const edge='M22 318L443 111H637L1058 318V463L625 687L540 731L22 465Z';
+ const apron=world.cast.find(r=>r.slot==='apron');
+ const edge='M16 275L155 114L540 73L925 114L1064 275V511L920 669L540 744L160 669L16 511Z';
  const frame=shade(540,501,535,281)+
- path('M22 465L540 731L1058 463V490L540 758L22 492Z','#c7d4e9')+
- path('M540 731L1058 463V490L540 758Z','#a7b9d9')+
+ path('M16 511L160 669L540 744L920 669L1064 511V531L920 689L540 764L160 689L16 531Z','#c7d4e9')+
+ path('M540 744L920 669L1064 511V531L920 689L540 764Z','#a7b9d9')+
  path(edge,'#e9eff8','#cfdbec',2);
- const road='M36 425L540 164L1041 425M1044 356L540 616L36 356';
+ const road='M41 411L540 151L1039 411M1039 370L540 630L41 370';
  const grid=rep(15,i=>line('M'+(i*91-530)+' 150l1230 632M'+(i*91-325)+' 790l1250 -647','#c9d6e9',1.25));
- const court=path('M20 326L439 112H640L1063 332V420L540 684L20 420Z','#f1f5fb')+
- group('',grid,fade(.42))+line(road,white,31)+line(road,'#d2dbec',23)+line(road,white,2.3,'stroke-dasharray="11 11"')+
+ const court=path('M0 0H1080V790H0Z','#f1f5fb')+
+ group('',grid,fade(.26))+line(road,white,26)+line(road,'#dce4f2',19)+line(road,white,2.3,'stroke-dasharray="11 11"')+
  line('M-2 401L540 681L1088 398','#fdfefe',5);
  const top='<clipPath id="@island">'+path(edge,white)+'</clipPath>'+
  '<g clip-path="url(#@island)">'+court+'</g>'+line(edge,'#cad7e8',1.7)+
- line('M22 466L540 731L1058 463',white,4);
- const terminal=at(536,144,hall(-31,9,.64,3)+at(43,4,tower(),.85));
+ line('M16 511L160 669L540 744L920 669L1064 511',white,4);
+ const terminal=at(536,125,hall(-31,9,.54,3)+at(43,4,tower(),.73));
  let spare='';
- if(!has('nw'))spare+=hall(269,202,.76,3);
- if(!has('ne'))spare+=gardens(764,201,.95);
- if(!has('se'))spare+=hangar(784,561,.76);
- if(!has('sw'))spare+=gardens(296,593,.81);
- if(!has('east'))spare+=hangar(914,384,.84);
- if(!has('gate'))spare+=gardens(527,671,.76);
+ if(!has('nw'))spare+=hall(207,178,.62,3);
+ if(!has('ne'))spare+=gardens(860,175,.83);
+ if(!has('se')&&has('east'))spare+=hangar(852,584,.61);
+ if(!has('sw'))spare+=gardens(218,609,.79);
+ if(!has('east'))spare+=hangar(952,401,.65);
+ if(!has('gate'))spare+=gardens(527,671,.68);
  return frame+top+terminal+spare+
- gardens(114,495,.64)+gardens(935,495,.65)+
- apronLight(362,491)+apronLight(716,491)+
- at(540,411,pad(.804))+
+ gardens(98,503,.55)+gardens(952,503,.55)+
+ apronLight(apron.x-163,apron.y+68)+apronLight(apron.x+163,apron.y+68)+
+ at(apron.x,apron.y+3,pad(.71))+
  rep(Math.round((world.height-790)/223),i=>at(540,931+223*i,rect(-519,-163,1038,205,32,'#e9eff7')+line('M-518 -8H518','#b8c7dc',25)+line('M-518 -8H518',white,2,dash)));
 }
 function hangar(x,y,k){
@@ -617,7 +642,7 @@ function roleCaption(r,m,mini){
 function halo(r,m){
  const src=r.id===m.fromId,dst=r.id===m.toId;
  if(!src&&!dst)return '';
- const tone=m.self?teal:src?B:M,rx=r.craft?201:139*r.scale, ry=r.craft?70:49*r.scale;
+ const tone=m.self?teal:src?B:M,rx=r.craft?177:122*r.scale, ry=r.craft?61:44*r.scale;
  return at(r.x,r.y+8,oval(0,0,rx+7,ry+4,tone,'fill-opacity=".09" stroke="#fff" stroke-width="8"')+
  oval(0,0,rx+7,ry+4,'none','stroke="'+tone+'" stroke-width="5"')+
  move(src?'emit':'arrive',oval(0,0,rx+17,ry+11,'none','stroke="'+tone+'" stroke-width="5"')));
@@ -642,12 +667,16 @@ function signalRoute(m){
  const middle=r=>[r.x,r.cy-(r.craft&&m.airborne?72:0)];
  const a=middle(A),z=middle(Z),blocks=[];
  for(const r of cast){
-  const w=r.width/2+((r===A||r===Z)?32:15);
-  blocks.push([r.x-w,r.ly-36,r.x+w,r.ly+(r.lead?66:36)]);
+  const w=r.width/2+((r===A||r===Z)?46:28);
+  blocks.push([r.x-w,r.ly-51,r.x+w,r.ly+(r.lead?81:51)]);
   // A path that approaches a person from behind must go around the face as well.
   if(/乘员|地勤|维修员|维修主管|飞行主管|应急/.test(r.name)){
    const h=r.y-154*r.scale;
    blocks.push([r.x-43,h-40,r.x+43,h+40]);
+  }
+  if(/操控员|签派员/.test(r.name)){
+   const x=r.x-58*r.scale,y=r.y-113*r.scale;
+   blocks.push([x-38,y-36,x+38,y+36]);
   }
   if(r!==A&&r!==Z){
    const d=r.craft?163:/乘员|地勤|主管|维修员/.test(r.name)?59:106*r.scale;
@@ -679,7 +708,9 @@ function signalRoute(m){
  }
  function trim(i,j,r){
   const p=points[i],q=points[j],d=dist(p,q)||1;
-  const cut=Math.min(d*.31,r.craft?85:/乘员|地勤|维修员|主管/.test(r.name)?41:73*r.scale);
+  // End the shaft at the visible object, not at the outside of its halo.
+  const inset=r.craft?53:/乘员|地勤|维修员|主管/.test(r.name)?28:54*r.scale;
+  const cut=Math.min(d*.23,inset);
   return [p[0]+(q[0]-p[0])*cut/d,p[1]+(q[1]-p[1])*cut/d];
  }
  points[0]=trim(0,1,A);
@@ -700,16 +731,16 @@ function exchange(m,mini){
  let route=routes.get(m);
  if(!route){route=signalRoute(m);routes.set(m,route)}
  const {d,start,end,angle}=route, c=m.color===G?teal:B;
- return line(d,white,mini?17:12,'opacity=".95"')+
-  line(d,c,mini?10:6,'data-trace="1" '+(m.dash?'stroke-dasharray="12 13"':''))+
-  at(...start,dot(0,0,10,c,'stroke="#fff" stroke-width="4"'))+
-  move('courier',dot(0,0,mini?19:23,white,'stroke="'+c+'" stroke-width="4"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.62)))+
-  group('translate('+end.join(' ')+') rotate('+angle+')',path('M5 0L-21 -13L-16 0L-21 13Z',c,'white',3));
+ return line(d,white,mini?17:11,'opacity=".95"')+
+  line(d,c,mini?10:5.4,'data-trace="1" '+(m.dash?'stroke-dasharray="12 13"':''))+
+  at(...start,dot(0,0,7.5,c,'stroke="#fff" stroke-width="3"'))+
+  move('courier',dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49)))+
+  group('translate('+end.join(' ')+') rotate('+angle+')',path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3));
 }
 function selfAction(r,m){
  if(flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
  if(r.craft && instrument(m.action)){
-  return at(r.x+112,r.cy+92,move('float',instrument(m.action)),.73);
+  return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73);
  }
  const x=r.craft?r.x+138:r.x+(r.x>540?-1:1)*94*r.scale,y=r.craft?r.cy+34:r.cy-61*r.scale;
  return at(x,y,move('float',dot(0,4,35,'#8393ad',fade(.22))+dot(0,0,35,white,'stroke="'+teal+'" stroke-width="3"')+
@@ -750,19 +781,20 @@ function setFrame(ref,p){
  for(let [e,key,base] of groups){
    let tr='',alpha=1;
    switch(key){
-    case 'air':tr='translate('+(dx*.53)+' '+(-78-72*airP)+') scale(.766)';break;
-    case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+(.92-airP*.29)+')';alpha=1-airP*.54;break;
+    case 'air':tr='translate('+(dx*.53)+' '+(-69-72*airP)+') scale(.69)';break;
+    case 'shadow':tr='translate('+(4+dx*.53)+' 8) scale('+(.82-airP*.26)+')';alpha=1-airP*.54;break;
     case 'wash':tr='translate(0 '+24*t+')';alpha=turn;break;
     case 'windsock':tr='rotate('+(7*Math.sin(t*9))+' 40 -133)';break;
     case 'cycle':tr='rotate('+(t*315)+')';break;
     case 'courier':{
-     const pt=ref.trace.getPointAtLength(ref.distance*(.10+.74*t));
+     const pt=ref.trace.getPointAtLength(ref.distance*(.06+.85*t));
      tr='translate('+pt.x+' '+pt.y+') scale('+(.56+.44*turn)+')';alpha=.09+.91*Math.min(1,turn*3);break;
     }
     case 'walker':{
      const r=m.world.cast.find(r=>r.id===m.fromId);
      const q=m.action==='exit'?1-t:t;
-     const x=(506-r.x)*q/r.scale,y=((427-r.y)*q-21*smooth((q-.74)/.26)-2*Math.abs(Math.sin(step)))/r.scale;
+     const apron=m.world.cast.find(r=>r.slot==='apron');
+     const x=(apron.x-30-r.x)*q/r.scale,y=((apron.y+17-r.y)*q-21*smooth((q-.74)/.26)-2*Math.abs(Math.sin(step)))/r.scale;
      tr='translate('+x+' '+y+') scale('+(1-.38*q)+')';break;
     }
     case 'unseal':case 'seal':{const q=key==='seal'?1-t:t;tr='matrix('+(1-.61*q)+' '+.08*q+' 0 1 '+246*q+' '+(-50*q)+')';alpha=1-.32*q;break;}
