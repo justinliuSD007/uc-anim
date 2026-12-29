@@ -127,7 +127,7 @@
     });
 
     function yOf(i){ return TOP + i * ROW + ROW * 0.55; }
-    function condition(st, y, separator){
+    function condition(st, y, separator, step){
       var inset=14+Math.max(0,st.id-1)*9, c=st.type==="loop"?"#2E7D32":"#42469A";
       var op=st.operator||st.type, badge=measureW(op,12)+20, x=inset+badge+10;
       if(separator)el("line",{x1:inset,x2:W-inset,y1:y-15,y2:y-15,stroke:c,"stroke-dasharray":"7 5"},svg);
@@ -135,14 +135,16 @@
       txt(svg,inset+7,y+4,op,12,c,"start","700");
       if(st.guard){
         el("rect",{x:x-3,y:y-11,width:measureW(st.guard,13)+25,height:20,fill:"#fff"},svg);
-        txt(svg,x,y+4,"["+st.guard+"]",13,c,"start","600").setAttribute("data-guard",st.guard);
+        var label=txt(svg,x,y+4,"["+st.guard+"]",13,c,"start","600");
+        label.setAttribute("data-guard",st.guard);
+        label.setAttribute("data-uc-point",step);
       }
     }
     P.blocks.forEach(function(b){
       var st=P.steps[b.start], inset=14+Math.max(0,st.id-1)*9;
       var y1=yOf(b.start)-15, y2=yOf(b.end)+10;
       el("rect",{x:inset,y:y1,width:W-2*inset,height:y2-y1,rx:3,fill:"none",stroke:"#7286AA","stroke-width":1.4},svg);
-      condition(st,y1+10,false);
+      condition(st,y1+10,false,b.start);
     });
     function tip(st,x,y,dir,color){
       var base=x-10*dir;
@@ -153,7 +155,7 @@
 
     P.steps.forEach(function(st, i){
       if (!st || st.kind === "block" || st.kind === "blockend") return;
-      if(st.kind==="else"){condition(st,yOf(i),true);return;}
+      if(st.kind==="else"){condition(st,yOf(i),true,i);return;}
       var y = yOf(i);
       if (st.kind === "msg"){
         var x1 = xs[st.frm] !== undefined ? xs[st.frm] : 120;
@@ -204,7 +206,7 @@
         var nw = measureW(noteTxt, nfs);
         var navail = W - 112 - 16;
         if (nw > navail) nfs = Math.max(9.5, nfs * navail / nw);
-        txt(svg, 66, y + 5, noteTxt, nfs, "#6b5a12", "start", "400");
+        txt(svg, 66, y + 5, noteTxt, nfs, "#6b5a12", "start", "400").setAttribute("data-uc-point",i);
       }
     });
     if(typeof onPick==="function")P.steps.forEach(function(st,i){

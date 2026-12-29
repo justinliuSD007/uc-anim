@@ -500,6 +500,7 @@ function plan(s){
    prev=path;
  });
  bindCorridor(rows,structure(input).blocks);
+ rows.forEach(m=>{m.visual=stageAction(m,rows)});
  planCache.set(s.steps,rows);return rows;
 }
 function caption(m){
@@ -827,7 +828,7 @@ function present(svg,m,p){
   style();
   const box=document.createElement('div');
   box.className='um-cue';
-  box.innerHTML='<div class="um-copy" role="status" aria-atomic="true"><b class="um-number"></b><div class="um-line"><div class="um-speakers"><div class="um-who"><span></span><i aria-hidden="true"></i><span></span></div><strong class="um-status"></strong></div><div class="um-say"></div></div></div><div class="um-meter"><i></i></div>';
+  box.innerHTML='<div class="um-copy" role="status" aria-atomic="true"><b class="um-number"></b><div class="um-line"><div class="um-speakers"><div class="um-who"><span></span><i aria-hidden="true"></i><span></span></div><strong class="um-status"></strong><span class="um-beat"></span></div><div class="um-say"></div></div></div><div class="um-meter"><i></i></div>';
   svg.after(box);
   const [src,dst]=box.querySelectorAll('.um-who span');
   ui={box,src,dst,arrow:box.querySelector('.um-who i'),num:box.querySelector('.um-number'),title:box.querySelector('.um-say'),bar:box.querySelector('.um-meter i')};
@@ -845,7 +846,8 @@ function present(svg,m,p){
   ui.box.dataset.arrow=m.arrow;
   ui.box.classList.toggle('um-lost',m.lost);
   ui.box.classList.toggle('um-directed',m.directed);
-  ui.status.textContent=m.status;
+  ui.status.textContent=m.status||m.visual?.caption||'';
+  ui.box.dataset.operation=m.visual?.kind||m.action;
   ui.box.scrollTop=0;
  }
  if(m.corridor){
@@ -856,7 +858,11 @@ function present(svg,m,p){
  }
  const q=pose(m,p);
  const phase=q===0?'read':q===1?'hold':'act';
- if(phase!==ui.phase){ui.phase=phase;ui.box.dataset.phase=phase}
+ if(phase!==ui.phase||ui.beatMsg!==m){
+   ui.beatMsg=m;ui.phase=phase;ui.box.dataset.phase=phase;
+   const act=m.lost?'传输中':m.self||m.directed?'动作演示':m.dash?'正在回复':'正在传递';
+   ui.box.querySelector('.um-beat').textContent=phase==='read'?'本步内容':phase==='act'?act:'本步回看';
+ }
  ui.bar.style.transform='scaleX('+sat(p)+')';
  render(svg,m,q);
 }
@@ -1340,19 +1346,135 @@ function signalRoute(m){
  return {d,start:a0,end:b,angle};
 }
 const routes=new WeakMap(),terrain=new WeakMap();
+
+// One continuous shot. Speech direction depends on the actual neighbouring
+// messages in this operand, not the reused action ID or an assumed layout.
+function stageAction(m,rows){
+ const s=m.title||'',prev=rows[m.i-1],next=rows[m.i+1];
+ const role=id=>m.world.cast.find(r=>r.id===id);
+ const speech=/舱内需求通话|乘员需求通报|回应乘员需求|操控员回应语音|传递通话语音|判读乘员需求/.test(s);
+ if(m.lost)return {kind:'lost',caption:'未送达'};
+ if(speech){
+   let a=role(m.fromId),b=role(m.toId),kind='voice';
+   if(m.self&&/传递通话语音/.test(s)){
+     if(!prev||!next||prev.self||next.self||prev.toId!==m.fromId||next.fromId!==m.fromId||
+        prev.context!==m.context||next.context!==m.context||prev.lost||next.lost||
+        !/通话|回应乘员/.test(prev.title)||!/通报|回应语音/.test(next.title))return null;
+     a=role(prev.fromId);b=role(next.toId);kind='relaySpeech';
+   }else if(m.self)kind=/判读/.test(s)?'listen':'speak';
+   if(a&&b)return {kind,back:kind==='speak'||(!m.self&&/回应/.test(s))||(kind==='relaySpeech'&&passenger(b.name)),
+     sign:a.x>b.x?-1:1,caption:({listen:'听取需求',speak:'语音回应',relaySpeech:'机内转送',voice:m.dash?'回传语音':'传送语音'})[kind]};
+ }
+ if(!m.self)return {kind:'transfer',caption:m.directed?'执行动作':m.status||(/指令/.test(s)?'发出指令':/请求/.test(s)?'发出请求':'传递信息')};
+ if(flightActs.has(m.action)||['board','exit','unseal','seal','sit','call'].includes(m.action))return null;
+ const types=[
+   [/^切换至备降飞行计划/,'reroute','切换计划'],
+   [/^指定备降点|^选择.*(?:着陆|备降)点/,'point','选定位置'],
+   [/^显示.*待选备降点/,'options','显示候选点'],
+   [/^建立应急通话通道/,'connect','建立通道'],
+   [/^回收应急通话状态/,'disconnect','回收状态'],
+   [/^(?:接收|收到|受理)/,'receive','接收处理'],
+   [/^(?:向.*发出|发起|提交|发出|发送|经.*传送)/,'issue','发出'],
+   [/^(?:记录|存储|保存|归档|写入)/,'store','记录'],
+   [/^(?:采集|读取|获取)/,'read','采集信息'],
+   [/^(?:核对|校验|检查|判断|判读|评估|复核|校核|比对|确认)/,'review','核查'],
+   [/^(?:停止|中止|终止).*计划/,'stopPlan','停止计划'],
+   [/^暂停.*任务/,'pausePlan','暂停任务']
+ ];
+ const type=types.find(([re])=>re.test(s));
+ if(type)return {kind:type[1],caption:type[2]};
+ if(m.action==='review')return {kind:'review',caption:'核查'};
+ return null;
+}
+function soundShape(v){
+ const heights=v.back?[8,17,30,17,10,20,8,11,5]:[6,10,16,9,19,32,21,11,6];
+ return at(0,0,rep(heights.length,i=>rect(i*5-22,-heights[i]/2,3.6,heights[i],1.8,v.back?M:B)),1,'data-speech="'+(v.back?'reply':'request')+'"');
+}
+function inlineAction(r,m){
+ const v=m.visual;
+ if(!v||r.cabin)return '';
+ // Local aircraft relay: the same packet enters from the last sender's
+ // side and exits toward the next receiver. No external message is added.
+ if(v.kind==='relaySpeech'){
+   const c=v.back?M:B;
+   const background=rect(-135,-26,270,55,27,white,'stroke="#bdc9e2" stroke-width="2"')+
+      line('M-103 1H103','#d8e5f3',6)+rep(3,i=>line('M'+(64+15*i)+' -8l9 9 -9 9',c,4));
+   const packet=move('voiceRoute',rect(-35,-23,70,46,19,v.back?'#f9e4f1':'#e1e7ff')+group('scale('+v.sign+' 1)',soundShape(v)));
+   return at(r.x,r.cy+62,group('scale('+v.sign+' 1)',background+packet),.95,'data-operation="relaySpeech"');
+ }
+ const c=teal,light='#dce9f6',blue='#555bbc';
+ let shape='',note=v.caption;
+ const sheet=(x,y,w=40)=>rect(x,y,w,44,4,'#edf3ff','stroke="#6578a6" stroke-width="2"')+
+   rep(3,i=>rect(x+6,y+9+i*10,w-(i===2?19:12),4,2,i===1?blue:'#8197be'));
+ const packet=rect(-17,-12,34,24,4,blue)+line('M-14 -8L0 3 14 -8',white,2.8);
+ const tray=line('M-25 8V20H25V8',c,5);
+ const plan=line('M-39 16L-13 -4L14 10L39 -14','#889cb9',3.4,dash)+dot(-39,16,5,blue)+dot(39,-14,5,blue);
+ switch(v.kind){
+
+ case 'listen':case 'speak':{
+   const listen=v.kind==='listen';
+   const gear=listen?line('M-41 0a15 16 0 0 1 30 0M-40 -2V12M-12 -2V12',blue,5):
+     rect(-31,-18,12,25,6,M)+line('M-37 -5v3a12 12 0 1 0 24 0v-3M-25 10v8M-33 18h16',M,3);
+   shape=gear+move(listen?'heard':'spoken',at(17,0,soundShape(v),.87));break;
+ }
+ case 'connect':case 'disconnect':{
+   const close=v.kind==='connect';
+   shape=move(close?'joinA':'partA',rect(-33,-12,29,24,5,blue)+rect(-6,-6,10,12,2,blue))+
+     move(close?'joinB':'partB',rect(4,-12,29,24,5,c));break;
+ }
+ case 'read':
+   shape=rep(6,i=>rect(-40+i*14,16-[13,22,14,35,22,31][i],9,[13,22,14,35,22,31][i],2,i%2?blue:'#94b8da'))+
+     move('probe',rect(-6,-25,12,48,3,'#66c8bd',fade(.42))+line('M0 -24V23',c,3));break;
+ case 'review':
+   shape=sheet(-43,-22)+sheet(3,-22)+move('compare',rect(-47,-4,94,9,3,'#96e1d2',fade(.72))+line('M-46 0H46',c,3));break;
+ case 'store':
+   shape=sheet(-13,-20,37)+move('fileDrop',sheet(-25,-21,37))+path('M-38 1H35L29 24H-32Z',blue)+rect(-19,8,36,5,2,white);break;
+ case 'issue':case 'receive':
+   shape=tray+move(v.kind==='issue'?'launch':'collect',at(0,-3,packet,.88));break;
+ case 'point':case 'options':case 'reroute':
+   shape=plan+dot(23,19,5,c)+dot(-10,-18,5,c);
+   if(v.kind==='reroute')shape+=move('newPlan',line('M-39 16L-13 -4L23 19',c,4,'stroke-dasharray="80 90"'))+move('pinpoint',dot(23,19,10,'none','stroke="'+c+'" stroke-width="3"'));
+   else if(v.kind==='point')shape+=move('selectSite',dot(0,0,12,'none','stroke="'+c+'" stroke-width="3"')+line('M-18 0h9M9 0H18M0 -18v9M0 9v9',c,3));
+   else shape+=move('pinpoint',dot(-10,-18,10,'none','stroke="'+c+'" stroke-width="3"')+dot(23,19,10,'none','stroke="'+c+'" stroke-width="3"'));break;
+ case 'stopPlan':case 'pausePlan':
+   shape=plan+move('pinpoint',dot(0,0,21,blue)+(v.kind==='stopPlan'?rect(-9,-9,18,18,2,white):rect(-9,-10,6,20,1,white)+rect(3,-10,6,20,1,white)));break;
+ default:return '';
+ }
+ // Score nearby spaces in world coordinates. Prefer the same side for a
+ // whole action sequence, keeping the actor and the contact label free.
+ const y=r.cy,x=r.x,k=r.craft?.98:Math.min(1,r.scale+.2);
+ const sign=x>540?-1:1;
+ const sites=[[sign*147,32],[-sign*147,32],[sign*131,-75],[-sign*131,-75],[0,-149],[sign*185,75]].map(([dx,dy],i)=>{
+   const X=Math.max(72,Math.min(1008,x+dx)),Y=Math.max(75,Math.min(m.world.height-72,y+dy));
+   let score=i;
+   for(const a of m.world.cast){
+     const width=a.radius||a.width/2||93;
+     if(Math.abs(X-a.x)<width+60*k&&Math.abs(Y-a.cy)<(a.radius||73)+46*k)score+=a===r?8:24;
+     if(Math.abs(X-a.x)<145&&Math.abs(Y-a.y-36)<56)score+=15;
+   }
+   return {X,Y,score};
+ }).sort((a,b)=>a.score-b.score);
+ const {X,Y}=sites[0],ax=x+(X-x)*.56,ay=y+(Y-y)*.56;
+ return line('M'+ax+' '+ay+'L'+X+' '+Y,'#859ac3',2.4)+dot(ax,ay,4,blue)+
+   at(X,Y,rect(-60,-44,120,100,14,'#45618b',fade(.13))+rect(-60,-48,120,99,14,white,'stroke="#8ca4cd" stroke-width="2"')+
+   at(0,-12,shape)+rect(-59,18,118,32,12,'#e5eefb')+label(0,41,note,20,'#263f72',650),k,'data-operation="'+v.kind+'"');
+}
+
 function exchange(m,mini){
  let route=routes.get(m);
  if(!route){route=signalRoute(m);routes.set(m,route)}
- const {d,start,end,angle}=route, c=m.lost?'#b84050':m.color===G?teal:B;
+ const speech=m.visual?.kind==='voice';
+ const {d,start,end,angle}=route, c=speech?(m.visual.back?M:B):m.lost?'#b84050':m.color===G?teal:B;
  return line(d,white,mini?17:11,'opacity=".95"')+
   line(d,c,mini?10:5.4,'data-trace="1" '+(m.dash?'stroke-dasharray="12 13"':''))+
   at(...start,dot(0,0,7.5,c,'stroke="#fff" stroke-width="3"'))+
-  (m.directed?'':move('courier',dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49))))+
+  (m.directed?'':move('courier',speech?rect(-30,-22,60,44,13,white,'stroke="'+c+'" stroke-width="3"')+soundShape(m.visual):dot(0,0,mini?18:17,white,'stroke="'+c+'" stroke-width="3.2"')+(mini?dot(0,0,12,M):at(0,0,icon(m.action,c),.49))))+
   group('translate('+end.join(' ')+') rotate('+angle+')',m.arrow.endsWith('x')?line('M-10 -10L10 10M-10 10L10 -10',c,6):
    m.arrow.endsWith(')')?line('M-18 -10L4 0L-18 10',c,5):m.arrow.endsWith('>>')?path('M4 0L-18 -10L-14 0L-18 10Z',c,'white',3):'');
 }
 function selfAction(r,m){
  if(r.cabin||flightActs.has(m.action)||['board','exit','unseal','seal'].includes(m.action))return '';
+ const prop=inlineAction(r,m);if(prop)return prop;
  if(r.craft && instrument(m.action)){
   return at(r.x+112,r.cy+86,move('float',instrument(m.action)),.73*artScale);
  }
@@ -1496,6 +1618,16 @@ function setFrame(ref,p){
  for(let [e,key,base] of groups){
    let tr='',alpha=1;
    switch(key){
+    case 'probe':tr='translate('+(-36+72*t)+' 0)';break;
+    case 'compare':tr='translate(0 '+(-17+35*t)+')';break;
+    case 'joinA':case 'joinB':case 'partA':case 'partB':tr='translate('+((key.endsWith('A')?-1:1)*12*(key.startsWith('join')?1-t:t))+' 0)';break;
+    case 'fileDrop':tr='translate('+(12*(1-t))+' '+(26*t-6)+')';break;
+    case 'launch':case 'collect':tr='translate(0 '+(9-25*(key==='launch'?t:1-t))+')';break;
+    case 'newPlan':e.setAttribute('stroke-dashoffset',80*(1-t));break;
+    case 'selectSite':tr='translate('+(-10+33*t)+' '+(-18+37*t)+')';break;
+    case 'pinpoint':alpha=smooth((t-.45)*2);break;
+    case 'voiceRoute':tr='translate('+(-92+184*t)+' 0) scale(1 '+(.84+.28*Math.abs(Math.sin(step)))+')';break;
+    case 'spoken':case 'heard':tr='translate('+(14*((key==='heard'?1-t:t)-.5))+' 0) scale(1 '+(.85+.28*Math.abs(Math.sin(step)))+')';break;
     case 'groundScroll':tr='translate('+scroll+' '+(-scroll*.4)+')';break;
     case 'traverse':{
      const [x,y]=lanePoint(ref.leg,t),[x0,y0]=lanePoint(ref.leg,0);
@@ -1839,6 +1971,32 @@ function style(){
 .um-speakers{display:flex;align-items:center;gap:3px 10px;flex-wrap:wrap;margin-bottom:3px}
 .um-status{font:600 clamp(11px,1.9cqw,15px)/1.55 "Microsoft YaHei",sans-serif;padding:0 7px;border-radius:5px;background:#dce7ff1f;color:#d2dfff}
 .um-status:empty{display:none}
+.um-line{flex:1}
+.ucp.anim-only .um-copy{padding:9px 20px 12px}
+.ucp.anim-only .um-cue{width:min(1060px,95%);margin:2px auto 6px}
+.ucp.anim-only .um-say{font-size:clamp(16px,2.1cqw,25px)}
+.ucp.anim-only .um-view{position:relative}
+@container ucview (min-width:1000px){
+ @media (min-aspect-ratio: 7/5) {
+   .ucp.anim-only .um-view .um-info{position:absolute;left:5px;top:8px;z-index:1;width:20%;max-height:68%;padding:10px 12px}
+   .ucp.anim-only .um-view .um-guard{margin-top:12px}
+   .ucp.anim-only .um-view .um-buttons{position:absolute;top:9px;right:6px;max-width:20%}
+   .ucp.anim-only .um-view .um-hold{margin:6px 3px}
+   .ucp.anim-only .um-view .um-annotations{width:100%}
+   .ucp.anim-only .um-view svg.um-stage{max-width:60%;margin:0 auto}
+ }
+}
+.um-beat{font-size:13px;color:#c5d2f0;margin-left:auto;white-space:nowrap}
+.um-cue[data-phase=act] .um-beat{color:#91eada}
+.ucp.anim-only:has(.um-shell)>.ucp-ctrl{grid-area:2/1;margin-top:8px}
+.ucp.anim-only:has(.um-shell)>.ucp-scene{grid-area:1/1;height:clamp(370px,74vh,950px)}
+.ucp:has(.um-shell)>.ucp-foot{display:none}
+.ucp #ucpFull[aria-pressed=true]{background:#eaefff;border-color:#aab9ed;color:#363e8c}
+.ucp .ucp-ctrl{flex-wrap:wrap}
+.ucp .ucp-ctrl input[type=range]{min-width:75px}
+.ucp:has(.um-deck) #ucpFull{display:none}
+@media(max-height:660px){.ucp.anim-only:has(.um-shell)>.ucp-scene{height:68vh}}
+
 .um-lost .um-status{background:#833344;color:#fff2ee}
 .um-directed .um-status{background:#185258;color:#b1fff5}
 .um-directed .um-who span:last-child{color:#8be0d7}
@@ -1992,11 +2150,13 @@ function replay(svg){
 }
 function position(state){
  const m=plan(state)[state.i],track=m?.corridor?.trip,pax=m?.passengerTrip;
- if(!track&&!pax)return null;
- return {step:state.i,side:track?.side,returned:track?.returned,leftAt:pax?.leftAt};
+ return {step:state.i,progress:sat(state.curP||0),hold:!!state.hold,single:!!state.stopAfter,side:track?.side,returned:track?.returned,leftAt:pax?.leftAt};
 }
 function restorePosition(state,saved){
  if(!saved||saved.step!==state.i)return;
+ state.curP=sat(saved.progress||0);
+ state.stopAfter=!!saved.single;
+ state.hold=!!saved.hold;
  const m=plan(state)[state.i],track=m?.corridor?.trip,pax=m?.passengerTrip;
  if(track&&[-1,0,1].includes(saved.side)){
    track.side=saved.side;track.returned=!!saved.returned;

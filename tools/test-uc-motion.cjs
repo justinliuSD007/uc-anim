@@ -338,3 +338,25 @@ UCMotion.diagram(svg,folded,490,()=>{});
 assert(unwrap().includes(noteText));
 assert(!unwrap().includes('…'));
 console.log('Per-message semantics, wrapped notes and pinned guards passed');
+
+// Relay direction comes from adjacent arrows on this path. Both internal
+// occurrences can legally have the same title and behavior ID.
+{
+ const call=frames(['sequenceDiagram','actor P as 乘员','actor O as 操控员','participant V as GAC-A6',
+   'P->>P: 发起应急通话请求','P->>V: 舱内需求通话信息','V->>V: 传递通话语音',
+   'V->>O: 乘员需求通报信息','O->>O: 判读乘员需求','O->>O: 回应乘员需求',
+   'O-->>V: 回应乘员需求信息','V->>V: 传递通话语音','V-->>P: 操控员回应语音'].join('\n'));
+ const relays=call.filter(m=>m.visual?.kind==='relaySpeech');
+ assert.deepEqual(relays.map(m=>m.visual.back),[false,true]);
+ assert.equal(relays[0].visual.sign,-relays[1].visual.sign);
+ assert.deepEqual(call.slice(4,6).map(m=>m.visual.kind),['listen','speak']);
+ assert.equal(paxScenario(['A->>A: 传递通话语音'])[0].visual,null);
+ const model=scenario(['B->>B: 校验请求','B->>B: 切换至备降飞行计划','B->>B: 发出请求','B->>B: 接收请求']);
+ assert.deepEqual(UCMotion.plan(model).map(m=>m.visual.kind),['review','reroute','issue','receive']);
+ const saved=UCMotion.position({...model,i:1,curP:.38,hold:true,stopAfter:true});
+ const next={...model,i:1};UCMotion.restorePosition(next,saved);
+ assert.deepEqual([next.curP,next.hold,next.stopAfter],[.38,true,true]);
+ const other={...model,i:0};UCMotion.restorePosition(other,saved);
+ assert.equal(other.curP,undefined);
+ console.log('Contextual speech, distinct local actions and mid-step resume passed');
+}
