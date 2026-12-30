@@ -322,9 +322,10 @@
       if (n.level === "二级功能" && !n.parent) g.push("未填所属一级功能");
       if (n.level === "二级功能" && n.behIds.length === 0) g.push("无承载行为");
       if (n.level === "一级功能" && n.children.length === 0) g.push("无二级功能");
-      if (!n.def) g.push("无功能定义");
-      if (F.ifOut || F.ifIn) {
-        if (n.level === "二级功能" && n.ifOutIds.length + n.ifInIds.length === 0) g.push("无接口");
+      if (n.level === "二级功能" && !n.def) g.push("无功能定义");
+      if (n.level==="二级功能" && F.ifOut && F.ifIn && F.ficdOut && F.ficdIn &&
+          !n.ifOutIds.length && !n.ifInIds.length && !n.ficdOutIds.length && !n.ficdInIds.length) {
+        g.push("外部接口 IF 和功能接口 FICD 均无关联");
       }
       n.gaps = g;
     });
@@ -333,6 +334,7 @@
   function fieldReport(){
     var need = [["功能编号","编号"],["功能名称","名称"],["层级","层级"],["所属一级功能","上级"],["功能定义","定义"],
       ["承载行为","承载行为"],["依赖行为","依赖行为"],["发出接口信息","发出接口"],["接收接口信息","接收接口"],
+      ["发出功能接口","发出功能接口 FICD"],["接收功能接口","接收功能接口 FICD"],
       ["是否调整","调整标记"],["产品特性域","产品特性域"],["功能性能要求","性能要求"],["实现约束","实现约束"]];
     return need.map(function(x){ return { f: findField(x[0]), label: x[1] }; });
   }
@@ -2215,7 +2217,10 @@
     function showGapList(){
       var d = document.getElementById("detail");
       var flat = list.filter(function(n){ return n.gaps.length; });
+      const groups=list.filter(n=>n.level==="一级功能"&&!n.def);
       d.innerHTML = '<div class="d-name">数据缺口清单</div>'
+        + (F.ifOut&&F.ifIn&&F.ficdOut&&F.ficdIn?'':'<p>接口关联字段不完整，本次未统计接口缺口。请查看下方字段情况。</p>')
+        + (groups.length?'<details style="margin:12px 0;color:#526581"><summary style="cursor:pointer">一级功能未填定义 · '+groups.length+' 项，单独统计</summary>'+groups.map(n=>'<div>'+esc(n.code+' '+n.name)+'</div>').join('')+'</details>':'')
         + '<div class="d-tags"><span class="bd bad">共 ' + flat.length + ' 条功能有缺口</span></div>'
         + flat.map(function(n){
             return '<div class="d-sec"><h5>' + esc(n.code + " " + n.name) + '</h5><ul class="d-list">'

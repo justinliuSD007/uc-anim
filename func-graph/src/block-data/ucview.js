@@ -1,5 +1,149 @@
 /* ---------- A04 场景用例：总览 / UC 图 / UC 详情（说明书+行为+接口+时序图） ---------- */
-(function(){
+// Scene configuration and execution paths are read-only projections.
+// A path occurrence is addressed by its owning record and stepId.
+window.UCPaths=(()=>{
+ const list=v=>Array.isArray(v)?v:v==null?[]:[v];
+ const raw=v=>list(v).map(x=>typeof x==='string'?x:x?.text??x?.name??'').join('');
+ const ids=v=>[...new Set(list(v).flatMap(x=>x?.record_ids||x?.recordIds||[x?.recordId||x?.id]).filter(Boolean))];
+ const parse=s=>{const v=JSON.parse(s);if(v?.version!==1)throw Error('未知格式版本');return v};
+ const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+ const shape={A02:['场景编号','场景名称','04_场景用例-运行场景'],A04:['场景用例编号','时序图源码','运行场景'],A08:['代号','任务阶段'],A12:['路径编号','执行路径定义','涉及用例','运行场景','飞行阶段']};
+ const kind=fields=>Object.keys(shape).find(k=>shape[k].every(n=>fields.some(f=>f.name===n)));
+ function grid(t){
+  const byName=new Map(t.fields.map(f=>[f.name,f])),read=(r,n)=>r?.fields[byName.get(n)?.id];
+  return {t,rows:t.records,lookup:new Map(t.records.map(r=>[r.recordId,r])),text:(r,n)=>raw(read(r,n)),ids:(r,n)=>ids(read(r,n)),target:n=>byName.get(n)?.property?.tableId||byName.get(n)?.property?.table_id};
+ }
+ function unique(items,key){
+  const m=new Map();
+  for(const x of items){const id=key(x);m.set(id,m.has(id)?null:x)}
+  return m;
+ }
+ async function indexSource(source){
+  const model=SeqView.parse(source),stack=[],occ=new Map(),points=new Map(),positions=[];
+  for(const [i,s] of model.steps.entries()){
+   if(s.kind==='block')stack.push(s.sourceText);
+   if(s.kind==='else')stack[stack.length-1]=s.sourceText;
+   if(s.kind==='blockend'){stack.pop();continue}
+   const n=(occ.get(s.sourceText)||0)+1;occ.set(s.sourceText,n);
+   positions.push({i,s,n,context:stack.slice()});
+  }
+  await Promise.all([...occ.keys()].map(async line=>occ.set(line,await digest(line))));
+  for(const p of positions)points.set(occ.get(p.s.sourceText)+'/'+p.n,p);
+  return {model,points,hash:await digest(source)};
+ }
+ async function read(host){
+  const entry=kind(host.fields)||'A04',db={},issues=[],meta=await Promise.resolve().then(()=>host.base.getTableMetaList()).catch(()=>[]);
+  const hostGrid=grid(host),cached=new Map();
+  async function fetchGrid(k){
+   try{
+    if(k===entry){db[k]=hostGrid;return}
+    const hit=meta.filter(t=>t.name?.startsWith(k+'_'));
+    const via=k==='A04'?hostGrid.target(entry==='A12'?'涉及用例':'04_场景用例-运行场景'):k==='A02'?hostGrid.target('运行场景'):k==='A08'?hostGrid.target('飞行阶段'):null;
+    const id=hit.length===1?hit[0].id:!hit.length?via:null;
+    if(!id||via&&via!==id)throw Error();
+    const table=await host.base.getTable(id),fields=await table.getFieldMetaList();
+    if(kind(fields)!==k)throw Error();
+    const records=await loadAllRecords(table);
+    if(!Array.isArray(records))throw Error();
+    db[k]=grid({...host,table,fields,records,tableName:k});
+   }catch{issues.push(k+' 读取失败，请检查权限、字段和关联目标')}
+  }
+  await Promise.all(Object.keys(shape).map(fetchGrid));
+  const {A02:c,A04:u,A08:f,A12:p}=db;
+  if(!u)throw Error('无法读取 A04 用例，请检查访问权限和关联目标');
+  const scenes=(c?.rows||[]).map(r=>({id:r.recordId,code:c.text(r,'场景编号'),title:c.text(r,'场景名称'),brief:c.text(r,'场景概述'),r,candidates:[],views:[],warnings:[]}));
+  scenes.sort((a,b)=>a.code.localeCompare(b.code));
+  const subjects=u.rows.filter(r=>!u.text(r,'场景用例名称').startsWith('【已停用】')).map(r=>({id:r.recordId,code:u.text(r,'场景用例编号'),name:u.text(r,'场景用例名称'),src:u.text(r,'时序图源码'),scenes:u.ids(r,'运行场景'),r}));
+  const use=unique(subjects,x=>x.code),byScene=unique(scenes,x=>x.code),byId=new Map(scenes.map(x=>[x.id,x]));
+  const linksOk=c&&c.target('04_场景用例-运行场景')===u.t.table.id&&u.target('运行场景')===c.t.table.id;
+  for(const scene of scenes){
+   const back=c.ids(scene.r,'04_场景用例-运行场景');
+   scene.ucs=linksOk?subjects.filter(x=>x.scenes.includes(scene.id)).sort((a,b)=>a.code.localeCompare(b.code)):[];
+   if(!linksOk||back.length!==scene.ucs.length||scene.ucs.some(x=>!back.includes(x.id)))scene.warnings.push('场景与用例关联不一致，请核对');
+  }
+  const paths=(p?.rows||[]).map(r=>({id:r.recordId,code:p.text(r,'路径编号'),name:p.text(r,'路径名称'),r,
+    source:p.text(r,'分析依据'),status:p.text(r,'分析状态')||'待核',result:p.text(r,'预期结果'),desc:p.text(r,'情形描述'),
+    scenes:p.ids(r,'运行场景'),phases:p.ids(r,'飞行阶段').map(id=>f?.text(f.lookup.get(id),'任务阶段')).filter(Boolean),steps:[],warnings:[]}));
+  const byPath=unique(paths,x=>x.code);
+  await Promise.all(paths.map(async path=>{
+   try{
+    const src=p.text(path.r,'执行路径定义'),j=parse(src),links=p.ids(path.r,'涉及用例');
+    if(!j.sources||!j.anchors||!Array.isArray(j.steps)||!j.steps.length)throw Error('路径步骤缺失');
+    path.hash=await digest(src);
+    if(!path.code||!byPath.get(path.code))path.warnings.push('路径编号缺失或重复');
+    if(!c||!f||!path.scenes.length||!path.phases.length||p.target('运行场景')!==c.t.table.id||p.target('涉及用例')!==u.t.table.id||p.target('飞行阶段')!==f.t.table.id||
+      path.phases.length!==p.ids(path.r,'飞行阶段').length||path.scenes.some(id=>!byId.has(id)))path.warnings.push('路径关联目标待核');
+    const docs=new Map(),refs=Object.keys(j.sources),steps=unique(j.steps,s=>s.stepId);
+    if(refs.length!==links.length||refs.some(k=>!j.steps.some(s=>s.uc===k)))path.warnings.push('涉及用例与步骤不一致');
+    await Promise.all(refs.map(async code=>{
+      const row=use.get(code),s=j.sources[code];
+      if(!row||!row.src||s.recordId!==row.id||!links.includes(row.id))return;
+      if(!cached.has(row.id))cached.set(row.id,indexSource(row.src));
+      const doc=await cached.get(row.id);
+      if(doc.hash===s.sourceHash&&!doc.model.unknown.length)docs.set(code,doc);
+    }));
+    for(const step of j.steps){
+      const row=use.get(step.uc),doc=docs.get(step.uc),marks=[];
+      let issue=!step.stepId||!steps.get(step.stepId)?'步骤标识无效':!doc?'用例关联或时序已变化':'';
+      for(const key of list(step.anchors)){
+        const a=j.anchors[key],hit=a&&doc?.points.get(a.sha256+'/'+a.occurrence);
+        const type=hit&&({msg:'message',note:'note',block:'gate',else:'gate'})[hit.s.kind];
+        if(!hit||a.uc!==step.uc||a.kind!==type||JSON.stringify(a.context)!==JSON.stringify(hit.context)||
+            !Array.isArray(a.ref)||a.ref.some(t=>!hit.s.sourceText.includes(t))){issue||='原文位置或分支条件待核';continue}
+        marks.push({...hit,key});
+      }
+      if(list(step.items).some(item=>!item||!Array.isArray(item.anchors)||item.anchors.some(k=>!marks.some(x=>x.key===k))))issue||='动作与原文位置不一致';
+      if(!marks.length)issue||='没有有效原文位置';
+      path.steps.push({...step,row,marks,issue,review:step.review||'',items:list(step.items)});
+    }
+    if(path.steps.some(s=>s.issue))path.warnings.push('部分步骤待重新核对');
+   }catch(e){path.warnings.push(e instanceof SyntaxError?'路径定义格式有误':e.message==='未知格式版本'?e.message:'路径定义或校验不可用')}
+  }));
+  paths.sort((a,b)=>a.code.localeCompare(b.code));
+
+  const owned=[];
+  for(const scene of scenes){
+    scene.paths=paths.filter(x=>x.scenes.includes(scene.id)&&p.target('运行场景')===c.t.table.id);
+    const text=c.text(scene.r,'场景视图配置');
+    if(!text)continue;
+    try{
+      const j=parse(text);
+      if(j.scene!==scene.code||j.sceneRecordId!==scene.id||!Array.isArray(j.views)||byScene.get(scene.code)!==scene)throw Error();
+      for(const view of j.views)owned.push({view,j,scene});
+    }catch{scene.warnings.push('配置版本、格式或所属场景不符')}
+  }
+  const keyMap=unique(owned,x=>x.view?.viewId);
+  for(const {view:v,j,scene} of owned){
+    if(!v?.viewId||!keyMap.get(v.viewId)){scene.warnings.push('视图编号缺失或重复');continue}
+    if(v.stage==='候选主题'){scene.candidates.push(v.title);continue}
+    const entries=[scene];
+    for(const code of list(v.alsoVisibleIn)){
+      const target=byScene.get(code);
+      if(target&&target.id===j.sceneRefs?.[code])entries.push(target);
+      else scene.warnings.push('跨场景入口待核');
+    }
+    for(const sc of new Set(entries)){
+      const choices=list(v.selections).map(item=>{
+        if(item?.type==='evidence')return {evidence:item};
+        const path=byPath.get(item?.path);
+        if(item?.type!=='pathRange'||!path||path.id!==item.pathRecordId||!path.hash||path.hash!==item.definitionHash)
+          return {issue:'引用的路径或版本已变化'};
+        const lo=path.steps.findIndex(s=>s.stepId===item.fromStep),hi=path.steps.findIndex(s=>s.stepId===item.throughStep);
+        if(lo<0||hi<lo||path.warnings.length)return {issue:'步骤范围或来源待核',path};
+        return {path,lo,hi,when:item.when,direct:path.scenes.includes(sc.id)};
+      });
+      sc.views.push({...v,choices,owner:scene.code,note:v.entryNotes?.[sc.code]||''});
+    }
+  }
+  return {source:u.t,entry,scenes,paths,issues,subjects,host,read};
+ }
+ return {read,kind};
+})();
+
+
+window.canRenderUC=()=>['场景用例编号','时序图源码'].every(n=>api.fields.some(f=>f.name===n));
+window.renderUCView=function(source=api,library=null){
+(function(api){
   var NS = "http://www.w3.org/2000/svg";
   var T4 = "tbl2gY1r6Cr736X2";
   var APP_TOKEN = "KtljbY9iSaTNi6sEAQOcOsURnlc";
@@ -427,12 +571,64 @@ main:has(#journey) #side{display:none!important}
     #udSeq [data-uc-point]:hover,#udSeq [data-uc-focus]{fill:#ab3e90;font-weight:bold}
     @media(max-width:1000px){.up .up-output,.up .up-grid{grid-template-columns:minmax(0,1fr)}.up .up-end{margin-left:0}}
     `;
+    style.textContent+=`#journey .j-bar select#pathPicker{max-width:min(32vw,365px);overflow:hidden;text-overflow:ellipsis}
+#journey .j-bar button[aria-pressed=true],#journey .rp-tabs button[aria-pressed=true]{background:#41469a;color:#fff;border-color:#41469a}
+#journey.rp-browse footer,#journey.rp-browse .j-bar b{display:none}
+#pathShelf{background:#fff;border:1px solid #dce3ef;border-radius:14px;overflow:hidden;line-height:1.6;font-size:14px}
+#journey #pathShelf h1{font-size:21px;letter-spacing:.2px}
+#pathShelf small{font-size:12px;color:#647692}
+#pathShelf .rp-code,#pathShelf .rp-ucs small{font-variant-numeric:tabular-nums;font-weight:650;color:#43499e}
+#pathShelf p{margin:6px 0 12px;color:#475f7c;max-width:78em;overflow-wrap:anywhere}
+#pathShelf .rp-top,#pathShelf .rp-row,#pathShelf .rp-line,#pathShelf .rp-tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#pathShelf .rp-top{padding:14px 22px;border-bottom:1px solid #e0e6f1}
+#pathShelf .rp-top button{margin-left:auto}
+#pathShelf .rp-layout{display:grid;grid-template-columns:minmax(218px,23%) 1fr;min-height:min(72vh,680px)}
+#pathShelf .rp-side{border-right:1px solid #dce3ef;background:#f8faff;padding:10px;overflow:auto;max-height:calc(100vh - 185px)}
+#journey #pathShelf .rp-side button{display:flex;gap:10px;align-items:center;white-space:normal;text-align:left;width:100%;background:none;border:none;color:#243656;font-size:14px;min-height:44px;padding:8px 10px}
+#pathShelf .rp-side small{flex:none;font-family:Consolas,monospace}
+#journey #pathShelf .rp-side button[aria-pressed=true]{background:#e8eaff;color:#35398b;box-shadow:inset 3px 0 #4649a2;font-weight:650}
+#journey #pathShelf .rp-side button:hover,#journey #pathShelf .rp-ucs button:hover{background:#eef1fb}
+#pathShelf .rp-main{padding:23px 28px;min-width:0}
+#pathShelf .rp-tabs{gap:7px;margin:19px 0 12px;border-bottom:1px solid #e1e5ef;padding-bottom:15px}
+#pathShelf .rp-ucs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px;margin-top:17px}
+#journey #pathShelf .rp-ucs button{display:flex;align-items:center;gap:13px;text-align:left;white-space:normal;padding:16px 14px;border-radius:9px;font-size:14px;color:#253856;border-color:#dae2f0}
+#pathShelf .rp-ucs strong{margin-left:auto;font-size:19px;color:#6269ad}
+#pathShelf .rp-rows{padding:0 22px}
+#pathShelf .rp-main .rp-rows{padding:0}
+#pathShelf .rp-line{justify-content:space-between;border-bottom:1px solid #e3e8f1;padding:16px 0}
+#pathShelf .rp-line:last-child{border:none}
+#pathShelf .rp-line p{margin:5px 0 2px}
+#pathShelf .rp-status{display:inline-block;padding:2px 8px;color:#176d68;background:#e4f5ef;border-radius:5px;font-size:12px}
+#pathShelf .rp-status.review,#pathShelf .rp-warn{color:#8c5217;background:#fff5e4}
+#pathShelf .rp-warn{padding:8px 12px;border-radius:6px}
+#pathShelf .rp-option{border-top:1px solid #dce3ef;margin-top:15px;padding:15px 0 2px}
+#pathShelf .rp-option .rp-row{margin-bottom:7px}
+#pathShelf .rp-option button{margin-right:9px}
+#pathShelf .rp-empty{padding:28px 12px;color:#657895}
+#pathShelf select{max-width:100%}
+#journey .rp-path #map{width:100%;margin:auto}
+#journey #trail span{white-space:normal}
+#journey .rp-path .subtitle{color:#86551c}
+#journey #trail button{white-space:normal}
+#journey #spots button{max-width:225px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+@media(max-width:760px){
+ #pathShelf .rp-layout{grid-template-columns:1fr}
+ #pathShelf .rp-side{max-height:146px;border-bottom:1px solid #dce3ef}
+ #pathShelf .rp-main{padding:15px}
+ #journey .j-bar select#pathPicker{max-width:100%}
+}
+
+#journey .rp-candidates{margin:0 0 12px;line-height:1.9;color:#536781;font-size:13px}
+#journey .rp-candidates summary{cursor:pointer}
+#journey #playPoint{color:#3d4291;background:#f0f2ff;border-color:#b3bbee}
+#journey .rp-path.zoom #map{max-width:none!important}
+#journey .rp-path #map{min-height:158px}
+#journey #trail .rp-note{color:#415579;font-size:12px;padding:2px 8px;background:#edf2ff;border-radius:5px;white-space:nowrap}
+
+`;
     document.head.appendChild(style);
   }
 
-  window.canRenderUC = function(){
-    return !!(findField("场景用例编号") && findField("时序图源码"));
-  };
 
   /* 读最新记录（失败退回缓存） */
   function freshRecord(u){
@@ -447,10 +643,149 @@ main:has(#journey) #side{display:none!important}
     return Promise.resolve(u.rec);
   }
 
-  window.renderUCView = function(){
+  function init(){
     t4Handle = null;
     pathStyle();
-    var ucs = loadUCs();
+    var ucs=loadUCs(),sceneMemory=null,initialShelf=library?.entry==="A02"?"scenes":library?.entry==="A12"?"paths":"";
+    let refreshSeq=0;
+    async function reloadLibrary(button){
+      if(!library)return;
+      const request=++refreshSeq;
+      if(button){button.disabled=true;button.textContent='刷新中…'}
+      try{
+        const host=library.host,table=host.table;
+        const records=await loadAllRecords(table);
+        const fresh=await library.read({...host,records,fields:await table.getFieldMetaList()});
+        if(request!==refreshSeq||!activeStage.isConnected)return;
+        if(activeStage.querySelector("dialog[open]")||sel.mode!=="activity"){refreshNeeded=true;return}
+        library=fresh;api=fresh.source;ucs=loadUCs();
+        diagrams=[...new Set(ucs.filter(u=>!u.retired).map(u=>u.diagram))].sort();
+        refreshModel();renderChips();renderList(document.getElementById('ucSearch').value);
+        refreshNeeded=false;renderMain();
+      }catch{if(button)button.title='刷新失败，保留原页面';if(typeof toast==='function')toast('刷新失败，请检查读取权限',true)}
+      finally{if(button){button.disabled=false;button.textContent='刷新'}}
+    }
+    // Keep maintenance controls out of the playback toolbar.
+    let revision=0,bindings=null,mappingRead=null;
+    const missingModel={};
+    function refreshModel(){
+      if(!window.UCMotion?.readModel)return;
+      const rev=++revision;bindings=null;
+      mappingRead=window.UCMotion.readModel(api.base,api.fields,api.records).catch(()=>new Map()).then(groups=>{
+        if(rev===revision)bindings=groups;
+        return rev===revision?groups:mappingRead;
+      });
+      return mappingRead;
+    }
+    refreshModel();
+    const mountTickets=new WeakMap();
+    function mountAnimation(box,src,rowId,opts){
+      const ticket={};mountTickets.set(box,ticket);
+      function run(groups){
+        if(box.isConnected&&mountTickets.get(box)===ticket&&!box.closest('dialog:not([open])'))
+          window.UcPlay.mount(box,src,{...opts,mapping:{...(groups?.get(rowId)||missingModel),task:opts.task,corridorFrom:opts.corridorFrom}});
+      }
+      if(bindings)return run(bindings);
+      box.textContent='正在核对动画关联…';
+      (mappingRead||refreshModel()).then(run);
+    }
+    function mappingPanel(rowId){
+      const box=document.createElement('dialog');
+      box.id='umReview';box.setAttribute('aria-label','动画映射检查');
+      box.innerHTML=`<style>
+#umReview{width:min(1160px,95vw);height:min(815px,93vh);padding:0;border:1px solid #d2daef;border-radius:15px;background:white;color:#192e50;font:14px/1.55 "Microsoft YaHei",sans-serif;box-shadow:0 16px 60px #12295732}
+#umReview[open]{display:flex;flex-direction:column}#umReview::backdrop{background:#14233e65}
+#umReview *{box-sizing:border-box}#umReview .bar,#umReview .filter,#umReview .total{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 21px}
+#umReview .bar{border-bottom:1px solid #e4e9f3}#umReview strong{font-size:19px;margin-right:auto}
+#umReview .total{background:#f4f7fd;gap:20px;padding-block:16px}
+#umReview small{font-size:12px;color:#536887}#umReview b{color:#3d4797;font-size:17px;margin-left:5px}
+#umReview button,#umReview input,#umReview select{border:1px solid #cdd8ec;border-radius:6px;background:#fff;color:#284379;padding:7px 12px;font:inherit;max-width:100%}
+#umReview button{cursor:pointer}#umReview button:hover{background:#eef2ff;border-color:#747ec0}
+#umReview input{flex:1;min-width:138px}#umReview select{max-width:300px}#umReview .filter{border-bottom:1px solid #dee6f3}
+#umReview .layout{display:grid;grid-template-columns:292px minmax(0,1fr);flex:1;min-height:0}
+#umReview .cases,#umReview .detail{overflow:auto;scrollbar-width:thin}
+#umReview .cases{border-right:1px solid #dfe6f2;padding:8px}
+#umReview .cases button{border:0;text-align:left;display:block;width:100%;margin-bottom:3px;padding:9px 12px;line-height:1.5}
+#umReview button[aria-pressed=true]{background:#edf0fe;color:#343a8a;box-shadow:inset 3px 0 #474a9c;font-weight:650}
+#umReview .score{display:flex;gap:8px;align-items:center;margin-top:3px;font-weight:400}
+#umReview .track{height:4px;flex:1;background:#dae4f4;border-radius:3px;overflow:hidden}
+#umReview i{display:block;height:100%;background:#208683}
+#umReview .summary{padding:14px 18px}#umReview .bad{color:#a14c12}#umReview .ok{color:#096c64}
+#umReview table{border-collapse:separate;border-spacing:0;font:inherit;width:100%;text-align:left}
+#umReview td,#umReview th{padding:10px 12px;border-bottom:1px solid #e8edf6;vertical-align:top}
+#umReview td:first-child{padding-left:18px}#umReview th{position:sticky;top:0;background:#f4f7fd;color:#536887;font-size:13px;z-index:1}
+#umReview th:first-child{padding-left:18px}#umReview td small{display:block;overflow-wrap:anywhere}
+#umReview .jump{border:none;padding:2px;color:#3d4797;font-weight:600;white-space:nowrap}
+#umReview .foot{padding:10px 20px;border-top:1px solid #dfe6f3}
+@media(max-width:790px){#umReview .layout{display:flex;flex-direction:column}#umReview .cases{max-height:135px;border-bottom:1px solid #dfe6f2;flex-shrink:0}#umReview .total{gap:7px;font-size:12px}#umReview .bar,#umReview .filter,#umReview .total{padding:9px 12px}#umReview .detail{font-size:12px;flex:1}#umReview .foot{font-size:11px}#umReview td,#umReview th{padding:6px}#umReview td:first-child,#umReview th:first-child{padding-left:6px}}
+</style><div class="bar"><strong>动画映射检查</strong><button class="reload">重新检查</button><button class="close">关闭</button></div>
+<div class="total" aria-live="polite">正在读取关联数据…</div>
+<div class="filter"><input type="search" aria-label="筛选用例和消息" placeholder="搜索用例、参与者、动作或编号"><select aria-label="筛选映射状态"><option value="">全部消息</option><option value="issues">待处理</option><option value="pending">待映射</option><option value="conflict">冲突</option><option value="review">变更复核</option><option value="dialogue">角色交互</option></select></div>
+<div class="layout"><div class="cases"></div><div class="detail"></div></div>
+<small class="foot">覆盖率按已匹配的行为和接口计算。角色之间的直接交互单列。点击步骤可核对时序原文和动画。</small>`;
+      const $=s=>box.querySelector(s),input=$('input'),filter=$('select');
+      let reports=[],chosen=typeof rowId==="string"?rowId:null,cycle=0;
+      function draw(){
+        const q=input.value.trim().toLowerCase(),type=filter.value;
+        const ok=m=>!type||(type==='issues'?m.state!=='mapped'&&m.state!=='dialogue':m.state===type);
+        const grouped=reports.map(r=>{
+          const all=(r.u.no+' '+r.u.name).toLowerCase().includes(q);
+          const list=r.list.filter(m=>(ok(m)||r.changes.length&&['review','issues'].includes(type))&&(all||[m.title,m.tag,m.actors,m.reason].join(' ').toLowerCase().includes(q)));
+          return {...r,list};
+        }).filter(r=>r.list.length||r.changes.length&&!q&&['','review','issues'].includes(type));
+        const cur=grouped.find(r=>r.u.id===chosen)||grouped[0];chosen=cur?.u.id;
+        const cases=$('.cases'),detail=$('.detail'),scroll=cases.scrollTop;
+        cases.replaceChildren();detail.scrollTop=0;
+        for(const r of grouped){
+          const b=document.createElement('button');b.setAttribute('aria-pressed',String(r===cur));
+          b.innerHTML=esc(r.u.no+'　'+r.u.name)+'<small class="score"><span class="track"><i style="width:'+r.cover+'%"></i></span>'+r.cover+'%'+(r.issues||r.changes.length?' · 待处理':'')+'</small>';
+          b.onclick=()=>{chosen=r.u.id;draw()};cases.append(b);
+        }
+        cases.scrollTop=scroll;
+        if(chosen&&scroll===0)cases.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+        if(!cur){detail.innerHTML='<div class="summary">没有符合条件的记录。</div>';return}
+        const labels={mapped:'已匹配',dialogue:'角色交互',conflict:'冲突',review:'变更复核',pending:'待映射'};
+        detail.innerHTML='<div class="summary"><b>'+esc(cur.u.no+' '+cur.u.name)+'</b>　'+cur.list.length+' 条消息'+cur.changes.map(c=>'<div class="bad">'+esc(c)+'</div>').join('')+'</div>'+
+         '<table><thead><tr><th>时序</th><th>主体与动作</th><th>映射结果</th><th>状态</th></tr></thead><tbody>'+cur.list.map(m=>'<tr><td><button class="jump" data-to="'+m.num+'">第 '+m.num+' 步</button></td><td>'+esc(m.title)+'<small>'+esc(m.actors)+'</small></td><td>'+esc(m.caption||'—')+'<small>'+esc(m.tag)+'</small></td><td class="'+(m.state==='mapped'?'ok':m.state==='dialogue'?'':'bad')+'">'+labels[m.state]+(m.reason&&m.state!=='dialogue'?'<small>'+esc(m.reason)+'</small>':'')+'</td></tr>').join('')+'</tbody></table>';
+        detail.onclick=e=>{
+          const btn=e.target.closest('[data-to]');if(!btn)return;
+          const num=Number(btn.dataset.to);box.close();enterJourney(cur.u.no);
+          requestAnimationFrame(()=>document.querySelector('#bodyseq[data-uc="'+cur.u.no+'"] [data-msg="'+num+'"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+        };
+      }
+      async function check(reload){
+        const token=++cycle;$('.reload').disabled=true;
+        try{
+          if(reload){
+            const records=await loadAllRecords(api.table);
+            if(!box.open||token!==cycle)return;
+            if(!records?.length)throw Error();
+            const changed=JSON.stringify(api.records)!==JSON.stringify(records);
+            api.records=records;ucs=loadUCs();diagrams=Array.from(new Set(ucs.filter(u=>!u.retired).map(u=>u.diagram))).sort();
+            if(changed){renderChips();renderList(document.getElementById('ucSearch').value);if(sel.mode==='activity')renderMain()}
+            refreshModel();
+          }
+          const models=await mappingRead;
+          if(!box.open||token!==cycle)return;
+          reports=ucs.filter(u=>!u.retired).map(u=>{
+            const src=plain(u.rec,findField('时序图源码')),raw=window.SeqView.parse(src);
+            const r=window.UCMotion.inspectMapping(raw,src,models.get(u.id)||missingModel);
+            const assigned=r.list.filter(m=>m.state!=='dialogue'),count=assigned.filter(m=>!m.neutral&&(m.state==='mapped'||m.state==='review')).length;
+            if(!r.steps)r.changes.push('没有可播放的消息');
+            return {...r,u,cover:assigned.length?Math.floor(100*count/assigned.length):r.steps?100:0};
+          });
+          const list=reports.flatMap(r=>r.list),num=k=>list.filter(m=>m.state===k).length;
+          reports.sort((a,b)=>(b.issues+b.changes.length)-(a.issues+a.changes.length));
+          $('.total').innerHTML=[['用例',reports.length],['时序消息',list.length],['已匹配',num('mapped')],['角色交互',num('dialogue')],['待映射',num('pending')],['冲突',num('conflict')],['变更复核',num('review')+reports.filter(r=>r.changes.length).length]].map(([t,n])=>'<span>'+t+'<b>'+n+'</b></span>').join('');
+          draw();
+        }catch{$('.total').textContent='读取失败，请确认数据表和关联表的读取权限后重试。';$('.cases').replaceChildren();$('.detail').replaceChildren()}
+        finally{$('.reload').disabled=false}
+      }
+      document.body.append(box);box.showModal();box.onclose=()=>box.remove();
+      input.oninput=draw;filter.onchange=draw;$('.close').onclick=()=>box.close();$('.reload').onclick=()=>check(true);
+      check(false);
+    }
+
     var diagrams = [];
     ucs.forEach(function(u){ if (!u.retired && diagrams.indexOf(u.diagram) < 0) diagrams.push(u.diagram); });
     diagrams.sort();
@@ -488,7 +823,16 @@ main:has(#journey) #side{display:none!important}
     head.className = "tree-head";
     head.innerHTML = '<div class="uc-index-title">场景用例<span>'+ucs.filter(u=>!u.retired).length+' 个当前用例</span></div><input id="ucSearch" class="tree-search" placeholder="搜索编号、用例、角色或条件" />'
       + '<div class="uc-domains" id="ucDomains"></div>';
+    if(window.UCMotion?.inspectMapping){
+      const button=document.createElement("button");
+      button.id="ucMappingCheck";button.className="uc-btn";button.type="button";
+      button.title="检查时序消息与动画的对应关系";button.textContent="映射检查";
+      button.style.cssText="font-size:12px;font-weight:400;padding:3px 7px";
+      head.querySelector(".uc-index-title").append(button);
+    }
     side.appendChild(head);
+    const checkButton=head.querySelector('#ucMappingCheck');
+    if(checkButton)checkButton.onclick=mappingPanel;
     var body = document.createElement("div");
     body.className = "uc-list";
     side.appendChild(body);
@@ -713,7 +1057,11 @@ main:has(#journey) #side{display:none!important}
           var q=input.value.trim().toLowerCase();
           list.innerHTML=links.map(function(a,i){
             var r=a.ref, target=incoming?a.from:a.to, label=target?name(target):r.code+" · 未匹配到唯一有效记录";
-            if(q&&!(label+" "+r.branch+" "+r.text).toLowerCase().includes(q))return "";
+            // A note can name several use cases. An exact code selects one
+            // endpoint; prose still matches the complete note and condition.
+            const endpoint=incoming?a.from.no:r.code;
+            if(/^uc-\d{2,}$/.test(q)?endpoint.toLowerCase()!==q:
+              q&&!(label+" "+r.branch+" "+r.text).toLowerCase().includes(q))return "";
             return '<div class="up-row"><div class="up-bar"><span class="up-tag">'+esc(r.branch)+'</span><span> '+(incoming?'来自':'→')+'</span>'+
               '<button class="up-link" data-jump="'+i+'" '+(!target?'disabled':'')+'>'+esc(label)+'</button>'+
               (incoming?'':'<button class="up-end up-link" data-pos="'+i+'">定位时序</button><button data-rel="'+i+'">配置去向</button>')+
@@ -867,7 +1215,10 @@ main:has(#journey) #side{display:none!important}
       document.querySelectorAll("#udSeq [data-uc-point]").forEach(node=>{
         var i=Number(node.getAttribute("data-uc-point"));
         var candidates=out.filter(o=>o.ref.i===i||o.ref.at===i);
-        var a=candidates.length===1?candidates[0]:null;
+        // Several notes may refer to the same record. Keep all evidence
+        // in context(), but never infer a target across different records.
+        var first=candidates[0],unique=first?.to&&candidates.every(c=>c.to?.id===first.to.id);
+        var a=candidates.length===1||unique?first:null;
         if(!candidates.length&&!m.points.some(p=>p.i===i)){
           node.setAttribute("data-sm-point",i);node.removeAttribute("data-uc-point");return;
         }
@@ -1345,6 +1696,7 @@ main:has(#journey) #side{display:none!important}
     };
     let reloadId=0;
     async function reloadPaths(){
+      if(library)return reloadLibrary();
       const id=++reloadId;
       refreshNeeded=false;
       try{
@@ -1352,8 +1704,8 @@ main:has(#journey) #side{display:none!important}
         if(!activeStage.isConnected||id!==reloadId)return;
         if(!records?.length)throw Error("记录不可读");
         if(activeStage.querySelector("dialog[open]")||sel.mode!=="activity"){refreshNeeded=true;return}
-        if(JSON.stringify(records)===JSON.stringify(api.records))return;
-        api.records=records;ucs=loadUCs();
+        if(JSON.stringify(records)===JSON.stringify(api.records)){refreshModel();return}
+        api.records=records;ucs=loadUCs();refreshModel();
         diagrams=Array.from(new Set(ucs.filter(u=>!u.retired).map(u=>u.diagram))).sort();
         renderChips();renderList(document.getElementById("ucSearch").value);renderMain();
       }catch{if(activeStage.isConnected&&typeof toast==="function")toast("未能刷新活动图，保留上次内容",true)}
@@ -1378,6 +1730,8 @@ main:has(#journey) #side{display:none!important}
               if (!rec || !sel.uc || sel.uc.id !== u.id) return;
               var changed = JSON.stringify(rec.fields) !== JSON.stringify((u.rec && u.rec.fields) || {});
               u.rec = rec;
+              api.records=api.records.map(r=>r.recordId===u.id?rec:r);
+              refreshModel();
               if (changed){
                 u.main = parseSrc(plain(rec, findField("时序图源码"))).main || u.main;
                 renderDetail(u);
@@ -1408,7 +1762,7 @@ main:has(#journey) #side{display:none!important}
       if (seqStatic) seqStatic.style.display = "none";
       box.style.display = "block";
       if (seqPlay) seqPlay.style.display = "none";
-      window.UcPlay.mount(box, src || "", {
+      mountAnimation(box,src||"",u.id,{
         resumeAt: resumeAt, single:typeof at==="number",
         speed: resumeSpeed || 1,
         position: typeof at==='number' ? null : bp?.position,
@@ -1934,7 +2288,7 @@ function collectPaths(){
         const handoff=/(?:转入|转至|转到|转交|进入|接续|跳转|移交给|转)$/.test(before);
         // An explicit instruction to act under another UC is distinct from
         // "as documented in ..." or an earlier submission by that UC.
-        const delegation=/按$/.test(before)&&/^《[^》]+》(?:悬停或自动急停|执行备降|选择备降点|立即评估|继续或启动紧急着陆)/.test(after);
+        const delegation=/按$/.test(before)&&/^《[^》]+》(?:悬停或自动急停|执行备降|选择备降点|立即评估|继续或启动紧急着陆|等待(?=[。，]|$)|接续(?=[。，]|$)|处理(?=[。，]|$)|飞回管道再指点|从本次航线数据中选择备降点|记录并上传)/.test(after);
         const direct=i!=null&&dest&&!u.model.unknown.length&&!dest.model.unknown.length&&
           (handoff||delegation)&&
           !/(?:未|不|禁止|无需|避免|无须|取消|停止|已经|来自|引用|是否)[^，。]*$/.test(before)&&
@@ -1966,93 +2320,152 @@ function mountJourney(st){
   st.innerHTML="<div id=\"journey\">\n<div class=\"j-bar\">\n<button id=\"toCatalog\">用例总览</button><b>跨用例活动图</b>\n<select aria-label=\"按分组选择起始用例\" id=\"origin\"></select><select aria-label=\"选择转入、转出或其他提及\" id=\"direction\"></select>\n<button id=\"history\">返回上层</button>\n<span class=\"grow\"></span><button class=\"inline\" id=\"about\">范围与依据</button></div>\n<section class=\"diagram\" id=\"diagram\">\n<div class=\"head\"><h1>备降与避让</h1><span class=\"subtitle\">航线飞行中的处置路径</span><div class=\"grow\"></div>\n<div class=\"legend\"><span><i></i>当前路径</span><span><i></i>其他分支</span></div><button id=\"prior\" aria-label=\"上一条\">‹</button><span id=\"page\"></span><button id=\"later\" aria-label=\"下一条\">›</button><button id=\"magnify\" class=\"quiet\">放大活动图</button>\n</div>\n<div id=\"mapwrap\"><svg id=\"map\" viewBox=\"0 0 1310 345\" role=\"group\" aria-label=\"备降与避让活动图\"></svg></div>\n<div id=\"explain\"><span class=\"lens\">当前情形</span><span id=\"insight\"></span><button id=\"source\" class=\"inline\">查看原文 ↗</button></div>\n</section>\n<section class=\"trace\" id=\"trace\">\n<div class=\"tracebar\">\n<div class=\"trail\" id=\"trail\"></div>\n</div>\n<div class=\"seqlabel\"><h2 id=\"seqtitle\"></h2><span id=\"count\"></span><span class=\"grow\"></span>\n<div class=\"actions\">\n<button id=\"continue\" class=\"primary\">播放用例</button>\n<button id=\"zoomseq\" class=\"jd-icon\" title=\"展开时序图\" aria-label=\"展开时序图\"><svg viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5\"/></svg></button>\n<button id=\"jdMore\" class=\"jd-icon\" title=\"更多操作\" aria-label=\"更多操作\" aria-expanded=\"false\" aria-controls=\"jdPanel\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\"><circle cx=\"3\" cy=\"10\" r=\"1.85\"/><circle cx=\"10\" cy=\"10\" r=\"1.85\"/><circle cx=\"17\" cy=\"10\" r=\"1.85\"/></svg></button>\n<div id=\"jdPanel\" hidden>\n<button id=\"detail\">用例详情</button>\n<button id=\"jdFollow\">从此用例继续展开</button>\n<div class=\"jd-sep\"></div>\n<button id=\"reset\">定位当前分支</button>\n<button id=\"first\">回到时序开头</button>\n<select id=\"seek\" aria-label=\"跳到消息或条件\"></select>\n<button id=\"fromHere\" hidden>从本步连播</button>\n</div></div></div>\n<div id=\"spots\"></div><div id=\"sequence\" tabindex=\"0\" aria-label=\"用例完整时序图，可上下滚动，点击消息播放单步动画\"><div id=\"sheet\"><div id=\"frozen\"></div><div id=\"bodyseq\"></div></div></div>\n</section>\n<footer>点击用例展开时序，点击条件核对跳转原文。点击时序箭头可播放该步动画。<span>条件摘编，不表示处置优先级</span></footer>\n\n<dialog id=\"info\"><div class=\"dialogtitle\"><b id=\"infotitle\"></b><button data-close=\"info\" aria-label=\"关闭\">×</button></div><div id=\"infobody\"></div></dialog>\n<dialog id=\"player\"><div class=\"dialogtitle\"><b id=\"ptitle\"></b><button data-close=\"player\" aria-label=\"关闭动画\">×</button></div><div id=\"mount\"></div></dialog>\n</div>";
   const host=st.querySelector("#journey"),$=s=>host.querySelector(s), NS="http://www.w3.org/2000/svg";
   const uc=n=>data["UC-"+n];
-  const identity=(...names)=>{const found=all.filter(u=>names.includes(u.name));if(found.length!==1||found[0].model.unknown.length)throw Error("场景已变化");return found[0].n};
-  let p,paths,preset=false;
-  function pin(n,kind,match,caption){
-  const u=uc(n), hits=[];
-  u.model.steps.forEach((s,i)=>{
-    if(s.kind===kind && (kind==="msg"?s.code===match:kind==="note"?s.text.includes(match):s.guard===match))hits.push(i);
-  });
-  if(hits.length!==1)throw Error(u.code+" 定位条件不唯一 "+match);
-  return {n,i:hits[0],s:u.model.steps[hits[0]],caption};
-}
-try {
-  const mission=identity("执行一次飞行任务"),divert=identity("执行备降飞行"),avoid=identity("执行避让"),lost=identity("链路降级处置"),land=identity("执行迫降飞行","执行紧急着陆");
-  p={
-  mission:pin(mission,"block","操控员决定备降、出现需要备降的故障或告警升级","进入备降处置"),
-  submit:pin(mission,"note","已提交的指点备降指令由 UC-"+divert,"已提交指点备降指令"),
-  accept:pin(divert,"else","其他用例已提交指点备降指令","接续已提交的指令"),
-  before:pin(divert,"block","计划切换前遇障","切换前遇障"),
-  beforeRef:pin(divert,"note","若暂停的是原航线","切换前转入避让"),
-  change:pin(divert,"msg","ACT-"+divert+"-17","切换至备降计划"),
-  after:pin(divert,"block","备降途中遇障","备降途中遇障"),
-  afterRef:pin(divert,"note","悬停或自动急停，保留备降点","切换后转入避让"),
-  avoid:pin(avoid,"note","先核实正在执行原航线还是备降","核实生效计划"),
-  resume:pin(avoid,"block","任务仍在暂停，按人工恢复流程处理","核实人工恢复条件"),
-  command:pin(avoid,"msg","IF-"+avoid+"-06","发出继续指令"),
-  feedback:pin(avoid,"msg","IF-"+avoid+"-07","核实恢复状态"),
-  old:pin(avoid,"block","暂停的是原航线任务","原航线实际恢复"),
-  new:pin(avoid,"else","暂停的是备降任务","备降实际恢复"),
-  oldRef:pin(avoid,"note","继续飞往原定着陆点","恢复后继续原航线"),
-  newRef:pin(avoid,"note","接续 UC-"+divert,"恢复后继续备降"),
-  route:pin(mission,"note","恢复原航线后才接续原航路点","接续原航路点"),
-  divert:pin(divert,"block","备降航段","接续备降航段"),
-  wait:pin(avoid,"block","操控员尚未确认可以通行、未选择继续或当前无法发令","尚未满足人工恢复条件"),
-  hold:pin(avoid,"note","不报告已恢复","暂停未恢复"),
-  lost:pin(avoid,"block","主备操控链路均中断","主备链路中断"),
-  lostRef:pin(avoid,"note","不能统一按 15 秒恢复","失联转链路降级处置"),
-  link:pin(lost,"block","主备链均不可用","主备链均不可用"),
-  urgent:pin(avoid,"block","避让或悬停期间满足紧急着陆条件","满足紧急着陆条件"),
-  urgentRef:pin(avoid,"note","不等待冲突解除或先恢复飞行","直接转紧急着陆"),
-  land:uc(land).name==="执行迫降飞行"
-    ?pin(land,"block","满足紧急着陆条件且尚未进入紧急着陆导引","核对紧急着陆条件")
-    :pin(land,"block","尚未在告警处置中停止原飞行计划","核对原计划是否已停止"),
-  guide:pin(land,"msg","ACT-"+land+"-25","迫降导引请求")
-};
-paths=[
-  {tag:"原航线已恢复",id:mission,title:"接续原航线",from:p.old,ref:p.oldRef,to:p.route,txt:"遇障时备降计划尚未生效。确认原航线已恢复后，继续飞往原定着陆点，并跟踪备降请求的处理结果。"},
-  {tag:"备降已恢复",id:divert,title:"接续备降航段",from:p.new,ref:p.newRef,to:p.divert,txt:"遇障时备降计划已经生效。确认备降任务实际恢复后，继续飞往原备降点，无须重新选点。"},
-  {tag:"仍在暂停，尚未恢复",id:avoid,title:"暂不接续任务",from:p.wait,ref:p.hold,to:p.hold,txt:"以人工恢复为例，操控员尚未确认可通行、未选择继续或无法发令时，不报告任务已恢复。"},
-  {tag:"主备操控链路均中断",id:lost,title:"链路降级处置",from:p.lost,ref:p.lostRef,to:p.link,txt:"链路中断后要区分人工悬停和避障急停。通信恢复不等于任务已恢复，人工悬停的恢复条件仍待核。"},
-  {tag:"满足紧急着陆条件",id:land,title:uc(land).name,from:p.urgent,ref:p.urgentRef,to:p.land,txt:"避让或悬停期间已满足紧急着陆条件，直接转入紧急着陆，不等待冲突解除，也不先恢复原任务。"}
-];
 
-  for(const [mark,n]of [[p.submit,divert],[p.beforeRef,avoid],[p.afterRef,avoid],[p.newRef,divert],[p.lostRef,lost],[p.urgentRef,land]]){
-    if(!mark.s.text.includes("UC-"+n))throw Error("路径原文已变更");
-  }
-  pin(lost,"else","正在备降且任务暂停");pin(lost,"else","尚未备降");
-  pin(divert,"block","备降仍在暂停，尚未恢复");
-  preset=true;
- }catch{p=null;paths=null}
-
-  let plan=1,out=1,stage=1,focus=p?.after;
+  let stage=0,focus=null;
   const origin=$("#origin"),direction=$("#direction");
   for(const d of diagrams){
     const group=document.createElement("optgroup");group.label=d;
     for(const u of all.filter(u=>u.row.diagram===d))group.append(new Option(u.code+"　"+u.name,u.code));
     if(group.childElementCount)origin.append(group);
   }
-  // The selector and its history always use a real record. A verified
-  // multi-hop path is a view within its starting UC.
-  const canTrace=code=>preset&&code===uc(p.mission.n).code;
+// A02, A12 and A04 share the same surface, with independent pickers.
+const bar=$('.j-bar'),shelf=document.createElement('section');
+shelf.id='pathShelf';shelf.hidden=true;bar.after(shelf);
+const make=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
+function btn(txt,run,cls=''){const b=make('button',txt,cls);b.type='button';b.onclick=run;return b}
+const entryButton=btn('运行场景',()=>browse('scenes')),pathButton=btn('执行路径',()=>browse('paths'));
+const pathPicker=make('select');pathPicker.id='pathPicker';pathPicker.setAttribute('aria-label','选择执行路径');
+const retry=btn('刷新',()=>reloadLibrary(retry),'inline');
+direction.after(pathPicker);$('#about').before(entryButton,pathButton,retry);
+if(!library)for(const el of [entryButton,pathButton,retry])el.hidden=true;
+let browsing='',sceneId=sceneMemory?.id,tab=sceneMemory?.tab||'ucs',viewId=sceneMemory?.view,segmentPath=null;
+const catalog=()=>library?.paths||[],related=code=>catalog().filter(r=>r.steps.some(s=>s.uc===code));
+const valid=r=>r&&!r.warnings.length&&r.steps.length&&r.steps.every(s=>!s.issue&&data[s.uc]?.row.id===s.row?.id);
+const stateTag=t=>make('span',t,/核|待|变化/.test(t)?'rp-status review':'rp-status');
+const sceneNow=()=>library.scenes.find(s=>s.id===sceneId)||library.scenes[0];
+function page(section){
+ browsing=section;
+ shelf.hidden=!section;host.classList.toggle('rp-browse',!!section);
+ entryButton.setAttribute('aria-pressed',String(section==='scenes'));
+ pathButton.setAttribute('aria-pressed',String(section==='paths'));
+ entryButton.textContent=section?'运行场景':sceneMemory?.id?'返回场景':'运行场景';
+ entryButton.onclick=()=>browse('scenes');
+ $('#diagram').hidden=$('#trace').hidden=!!section;
+ for(const el of [origin,direction,bar.querySelector('b'),$('#about')])el.hidden=!!section;
+ $('#history').hidden=!!section||!history.length;
+ pathPicker.hidden=!!section||mode!=='path';
+}
+function browse(which){
+ if(!library)return;
+ page(which);shelf.replaceChildren();shelf.scrollTop=0;
+ const top=make('div','','rp-top');
+ top.append(make('h1',which==='scenes'?'运行场景':'执行路径'),make('small',which==='scenes'?library.scenes.length+' 个场景':catalog().length+' 条分析路径'),btn('返回活动图',()=>page('')));
+ shelf.append(top);
+ if(library.issues.length)shelf.append(make('div',library.issues.join('　'),'rp-warn'));
+ if(which==='paths'){sceneMemory=null;showRows(shelf,catalog(),null);return}
+ const scene=sceneNow();if(!scene){shelf.append(make('p','当前没有可读取的场景。','rp-empty'));return}
+ sceneId=scene.id;
+ const layout=make('div','','rp-layout'),side=make('div','','rp-side'),main=make('div','','rp-main');
+ shelf.append(layout);layout.append(side,main);
+ for(const e of library.scenes){
+   const b=btn('',()=>{sceneId=e.id;viewId=null;tab=e.paths.length?'paths':'ucs';browse('scenes')});
+   b.append(make('small',e.code),make('span',e.title));b.dataset.scene=e.code;b.setAttribute('aria-pressed',String(e===scene));side.append(b);
+ }
+ side.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+ main.append(make('small',scene.code,'rp-code'),make('h1',scene.title),make('p',scene.brief));
+ for(const warning of scene.warnings)main.append(make('div',warning,'rp-warn'));
+ const nav=make('div','','rp-tabs');main.append(nav);
+ for(const [key,label,rows] of [['ucs','关联用例',scene.ucs],['paths','执行路径',scene.paths],['views','分支对照',scene.views]]){
+   const b=btn(label+'  '+rows.length,()=>{tab=key;browse('scenes')});
+   b.dataset.tab=key;b.setAttribute('aria-pressed',String(tab===key));nav.append(b);
+ }
+ sceneMemory={id:sceneId,tab,view:viewId};
+ if(tab==='paths'){showRows(main,scene.paths,scene);return}
+ if(tab==='ucs'){
+   const cells=make('div','','rp-ucs');main.append(cells);
+   for(const x of scene.ucs){
+    const b=btn('',()=>{page('');follow(x.code,'outs')});
+    b.disabled=!data[x.code]||data[x.code].row.id!==x.id;
+    b.append(make('small',x.code),make('span',x.name),make('strong','›'));cells.append(b);
+   }
+   if(!scene.ucs.length)main.append(make('p','无可显示的关联用例。','rp-empty'));
+   return;
+ }
+ if(scene.candidates.length){
+   const d=make('details','','rp-candidates');
+   d.append(make('summary','候选目录 · '+scene.candidates.length+' 项，仅供查阅'));
+   for(const t of scene.candidates)d.append(make('div',t));
+   main.append(d);
+ }
+ const view=scene.views.find(x=>x.viewId===viewId)||scene.views[0];
+ if(!view){main.append(make('p',scene.warnings.length?'场景配置待核。':'本场景暂未配置分支对照。','rp-empty'));return}
+ viewId=view.viewId;sceneMemory.view=viewId;
+ const select=make('select');select.setAttribute('aria-label','选择对照内容');
+ for(const v of scene.views)select.add(new Option(v.title,v.viewId));
+ select.value=viewId;select.onchange=()=>{viewId=select.value;browse('scenes')};
+ const header=make('div','','rp-row');
+ header.append(select,stateTag(view.stage),make('small',view.template||view.kind));
+ if(view.owner!==scene.code)header.append(stateTag('引用自 '+view.owner));
+ main.append(header);
+ for(const s of [view.focus,view.scope,view.note,view.caution])if(s)main.append(make('p',s,s===view.caution?'rp-warn':''));
+ for(const opt of view.choices){
+   const row=make('div','','rp-option');main.append(row);
+   if(opt.evidence){
+     const e=opt.evidence;row.append(make('b',e.subject),make('p',e.trigger+' · '+e.review),make('small',e.evidence));
+   }else if(opt.issue)row.append(make('b',opt.path?.code||'路径'),stateTag(opt.issue));
+   else{
+     const {path:r,lo,hi}=opt,range=make('div','','rp-row');
+     range.append(make('small',r.code),stateTag(opt.direct?'直接关联':'引用对照'),stateTag(r.status));
+     row.append(range,make('b',opt.when),make('p',r.steps.slice(lo,hi+1).map(s=>s.branch).join(' → ')));
+     row.append(btn('查看所选步骤',()=>openPath(r,lo,hi),'primary'),btn('完整路径',()=>openPath(r)));
+   }
+ }
+}
+function showRows(container,rows,scene){
+ const group=make('div','','rp-rows');container.append(group);
+ if(!rows.length)group.append(make('div',library.issues.some(t=>t.startsWith('A12'))?'路径暂不可读。':'当前没有直接关联的路径。','rp-empty'));
+ for(const r of rows){
+  const title=make('div','','rp-row'),body=make('div');
+  title.append(make('small',r.code,'rp-code'),make('b',r.name),stateTag(r.status));
+  if(!valid(r))title.append(stateTag('来源待核'));
+  body.append(title,make('p',r.steps.map(s=>s.uc).join('  →  ')||r.desc),make('small',r.phases.join('、')));
+  const line=make('div','','rp-line');
+  line.append(body,btn(valid(r)?'查看路径  ›':'查看依据',()=>valid(r)?openPath(r):pathEvidence(r)));
+  group.append(line);
+ }
+}
+function pathEvidence(r,step){
+ showInfo(r.code+'　'+r.name,[],[r.status,...r.warnings,r.desc,r.result,r.source].filter(Boolean).join('　'));
+ const body=$('#infobody');
+ for(const s of step?[step]:r.steps){
+  body.append(make('strong',s.stepId+'　'+s.uc+'　'+s.branch),make('p',[s.summary,s.issue,s.review].filter(Boolean).join('　')));
+  for(const x of s.items)body.append(make('p',[x.actor,x.kind,x.label].filter(Boolean).join('　·　')));
+  if(!s.issue){
+    for(const hit of s.marks)body.append(make('blockquote',hit.s.sourceText));
+    if(!valid(r)&&s.marks.length&&data[s.uc]?.row.id===s.row?.id){
+      const at=r.steps.indexOf(s);
+      body.append(btn('只查看这一步',()=>{$('#info').close();openPath(r,at,at)},'inline'));
+    }
+  }
+ }
+}
+
   function choices(root){
     const options=[["outs","转出"],["ins","转入"],["refs","其他提及"]].map(([v,k])=>new Option(k+" "+root[v].length,v));
-    if(canTrace(root.code))options.unshift(new Option("接续路径","route"));
-    direction.replaceChildren(...options);
-    direction.value=mode;
+    const links=related(root.code).filter(valid);
+    if(links.length)options.unshift(new Option('执行路径 '+links.length,'path'));
+    direction.replaceChildren(...options);direction.value=mode;
   }
-  const stamp=JSON.stringify(all.map(u=>[u.row.id,u.name,u.code,u.src,u.refs.map(e=>e.text)]));
+  const stamp=JSON.stringify([all.map(u=>[u.row.id,u.name,u.code,u.src,u.refs.map(e=>e.text)]),catalog().map(r=>[r.id,r.hash,r.warnings])]);
   const memo=!journeyStart&&journeyMemo?.stamp===stamp?journeyMemo:null;
-  if(memo){plan=memo.plan;out=memo.out}
-  let current=journeyStart&&data[journeyStart]?journeyStart:memo?.current||origin.value;
+  let current=journeyStart&&data[journeyStart]?journeyStart:memo?.current||catalog().find(valid)?.steps[0].uc||origin.value;
+  let mode=memo?.mode||(journeyStart?'':related(current).some(valid)?'path':''),idx=memo?.idx||0,history=memo?.history||[],marksNow=[];
   journeyStart=null;
-  let mode=memo?.mode||(canTrace(current)?"route":""),idx=memo?.idx||0,history=memo?.history||[],marksNow=[];
-  function save(){return {current,mode,idx,stage,plan,out,point:focus?.i,selected}}
+  function save(){return {current,mode,idx,stage,point:focus?.i,selected,id:segmentPath?.r.id,lo:segmentPath?.lo,hi:segmentPath?.hi}}
   function follow(code,dir="",at=0){
-    history.push(save());
-    history=history.slice(-24);
-    current=code;mode=dir||(canTrace(current)?"route":"");idx=at;
-    if(mode==="route")go(0);else explore();
+    history.push(save());history=history.slice(-24);
+    current=code;idx=at;mode=dir||(related(code).some(valid)?'path':'');
+    restore();
   }
   function first(u){
     const i=u.model.steps.findIndex(s=>s.kind==="msg");
@@ -2064,14 +2477,15 @@ paths=[
   const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
   function controls(){
     origin.value=current;
-    const composed=mode==="route";
-    choices(data[current]);
-    $("#prior").hidden=$("#later").hidden=$("#page").hidden=composed;
-    $("#history").hidden=!history.length;
-    $("#map").setAttribute("aria-label",composed?current+" 接续路径":"用例接续与引用");
-    if(composed){$("h1").textContent=current+"　"+data[current].name;$(".subtitle").textContent="备降与避让";$(".legend").hidden=false;$(".lens").textContent="当前情形"}
+    choices(data[current]);page('');
+    $("#diagram").classList.toggle('rp-path',mode==='path');
+    $("#map").setAttribute('aria-label','用例接续与引用');
   }
   function explore(side){
+    segmentPath=null;
+    map.style.minWidth='';map.style.maxWidth='';
+    $('#source').textContent='查看原文 ↗';
+    $('#prior').setAttribute('aria-label','上一条');$('#later').setAttribute('aria-label','下一条');
     if($("#diagram").classList.contains("zoom"))toggle("diagram",false);
     controls();
     const root=data[current];
@@ -2086,7 +2500,7 @@ paths=[
     if(e?.at!=null&&e.at!==e.i)marksNow.push(anchor(src,e.at,"所在条件"));
     if(e?.i!=null)marksNow.push(focus.n===src.n?focus:anchor(src,e.i,clues?"提及原文":"接续原文"));
     if(stage)marksNow=[focus];
-    $("h1").textContent=clues?"相关提及":"用例接续";
+    $("#diagram h1").textContent=clues?"相关提及":"用例接续";
     $(".subtitle").textContent=clues?"仅供查阅，不作为控制流":"按当前时序原文展开一层";
     $(".legend").hidden=clues||!count;
     $(".lens").textContent=clues?"原文线索":"接续依据";
@@ -2177,7 +2591,7 @@ function node(x,y,w,n,title,idx,isOn,key,action){
   g.setAttribute("aria-pressed",String(active));g.dataset.code=n;
   if(active)rect(g,x-w/2-4,y-38,w+8,76,19,"#d2d6f6");
   rect(g,x-w/2,y-34,w,68,15,active?colors.blue:isOn?"#eff1ff":"#fff",isOn?colors.blue:"#a8b7cb",isOn?1.9:1.45,"outline");
-  const tx=text(g,x,y-13,"UC-"+n+(key==="exit2"?" · 保持当前状态":""),13.5,active?"#e6e9ff":isOn?colors.blue:"#536789",700);
+  const tx=text(g,x,y-13,"UC-"+n,13.5,active?"#e6e9ff":isOn?colors.blue:"#536789",700);
   tx.setAttribute("letter-spacing",".45");
   text(g,x,y+11,title,17,ink,660);
   el("path",{d:"M"+(x+w/2-25)+" "+(y-20)+"h10v10m0-10 -10 10",fill:"none",stroke:active?"white":isOn?colors.blue:"#8697b2","stroke-width":1.4,"stroke-linecap":"round"},g);
@@ -2187,12 +2601,7 @@ function guard(x,y,w,label,lit,key,fn){
   rect(g,x-w/2,y-14,w,28,6,lit?"#e9edff":"white",lit?"#c2c9ef":"none",1,"outline");
   text(g,x,y,"["+label+"]",14,lit?"#343985":"#465f80",lit?660:550,"edgeText");
 }
-function choosePlan(i){
-  plan=i;out=i;go(1);
-}
-function chooseExit(i,edge){
-  out=i;if(i<2)plan=i;go(edge?2:3,edge?paths[i].from:paths[i].to);
-}
+
 function markers(){
   const defs=el("defs",{});
   for(const [id,c]of [["lit",colors.blue],["off",colors.wire]]){
@@ -2200,52 +2609,88 @@ function markers(){
     el("path",{d:"M0 0L9 4.5 0 9Z",fill:c},m);
   }
 }
-function renderMap(){
-  map.setAttribute("viewBox","0 0 1310 345");map.replaceChildren();markers();
-  el("circle",{cx:29,cy:78,r:8.5,fill:colors.blue});
-  path(map,"M38 78H61",true);
-  path(map,"M253 78H455",true);
-  path(map,"M649 78H692",true);
-  diamond(711,78);diamond(970,78);
-  for(let i=0;i<2;i++){
-    const y=i?122:34;
-    path(map,"M711 "+(i?93:63)+"V"+y+"H970V"+(i?93:63),plan===i);
-    guard(841,y,146,i?"备降途中遇障":"计划切换前遇障",plan===i,"plan"+i,()=>choosePlan(i));
-  }
-  path(map,"M989 78H1046",true);
-  path(map,"M1154 112V152H655V173",true);
-  text(map,509,150,"避让或悬停期间，按实际状态接续",14,"#506988",550);
-  const xs=[135,395,655,915,1175],runs=["M636 188H135V261","M636 188H395V261","M655 203V261","M674 188H915V261","M674 188H1175V261"];
-  const order=[0,1,2,3,4].filter(i=>i!==out).concat(out);
-  for(const i of order)path(map,runs[i],i===out);
-  diamond(655,188);
-  guard(354,78,162,"已提交指点备降指令",true,"submitted",()=>go(0,p.submit));
-  node(157,78,192,p.mission.n,uc(p.mission.n).name,0,true,"mission",()=>go(0));
-  node(552,78,194,p.divert.n,uc(p.divert.n).name,1,true,"diversion",()=>go(1));
-  node(1154,78,216,p.avoid.n,uc(p.avoid.n).name,2,true,"avoid",()=>go(2));
-  paths.forEach((r,i)=>{
-    guard(xs[i],235,193,r.tag,out===i,"guard"+i,()=>chooseExit(i,true));
-    node(xs[i],295,214,r.id,r.title,3,out===i,"exit"+i,()=>chooseExit(i,false));
-  });
+function openPath(r,lo=0,hi=r.steps.length-1,at=lo,preserveRoot=false){
+ const isolated=lo===hi&&!r.steps[lo]?.issue&&data[r.steps[lo]?.uc]?.row.id===r.steps[lo]?.row?.id&&r.steps[lo]?.marks.length;
+ if((!valid(r)&&!isolated)||!r.steps[lo]||!r.steps[hi])return pathEvidence(r);
+ if(!preserveRoot)current=r.steps[lo].uc;
+ segmentPath={r,lo,hi};mode='path';page('');
+ drawPath(Math.min(hi,Math.max(at,lo)));
 }
-function route(){
-  return [p.mission,plan?p.after:p.before,p.avoid,paths[out].to];
+function drawPath(i){
+ const {r,lo,hi}=segmentPath,step=r.steps[i];if(!step||i<lo||i>hi)return;
+ stage=i;mode='path';controls();
+ pathPicker.hidden=false;pathPicker.replaceChildren();
+ for(const x of related(current))pathPicker.add(new Option(x.code+'　'+x.name,x.id));
+ pathPicker.value=r.id;
+ pathPicker.onchange=()=>{const next=catalog().find(x=>x.id===pathPicker.value);if(next)openPath(next,0,next.steps.length-1,0,true);pathPicker.value=segmentPath.r.id};
+ $('#prior').hidden=$('#later').hidden=$('#page').hidden=false;
+ $('#prior').disabled=i===lo;$('#later').disabled=i===hi;$('#page').textContent=(i-lo+1)+' / '+(hi-lo+1);
+ $('#prior').setAttribute('aria-label','上一步');$('#later').setAttribute('aria-label','下一步');
+ $('#diagram h1').textContent=r.name;$('.subtitle').textContent=[r.status,...r.phases].join(' · ');
+ $('.legend').hidden=true;
+ const full=lo===0&&hi===r.steps.length-1;
+ $('.lens').textContent=step.stepId+'  '+(step.review.includes('待核')?step.review:'当前步骤');
+ $('#insight').textContent=step.summary;
+ $('#source').disabled=false;$('#source').textContent='查看依据 ↗';$('#source').onclick=()=>pathEvidence(r,step);
+ map.replaceChildren();markers();
+ const count=hi-lo+1,W=Math.max(744,256*count+42),dx=256,x0=(W-dx*(count-1))/2,y=75,w=211;
+ map.setAttribute('viewBox','0 0 '+W+' 191');map.setAttribute('aria-label',r.name+'，按步骤查看时序');
+ map.style.minWidth=Math.min(W,Math.max(640,218*count))+'px';map.style.maxWidth=W+'px';
+ el('circle',{cx:x0-w/2-34,cy:y,r:7.5,fill:colors.blue});
+ path(map,'M'+(x0-w/2-26.5)+' '+y+'H'+(x0-w/2),true);
+ for(let k=lo;k<=hi;k++){
+  const s=r.steps[k],x=x0+(k-lo)*dx,chosen=i===k,done=k<=i;
+  if(k>lo)path(map,'M'+(x-dx+w/2)+' '+y+'H'+(x-w/2),done);
+  const g=hot(s.uc+' '+s.branch,'step'+k,()=>drawPath(k));
+  g.dataset.stepId=s.stepId;g.setAttribute('aria-pressed',String(chosen));
+  text(g,x,20,s.stepId+(s.review.includes('待核')?' · '+s.review:''),13,s.review.includes('待核')?'#9c5519':chosen?colors.blue:'#687994',640);
+  if(chosen)rect(g,x-w/2-4,y-37,w+8,74,16,'#d7d9ff');
+  rect(g,x-w/2,y-33,w,66,13,chosen?colors.blue:done?'#f0f2ff':'white',done?colors.blue:'#a4b5cf',1.6,'outline');
+  text(g,x,y-13,s.uc,13.5,chosen?'#e3e6ff':colors.blue,660);
+  text(g,x,y+11,cut(data[s.uc].name,13),15,chosen?'white':colors.ink,700);
+  const label=Array.from(String(s.branch)),lines=Math.min(3,Math.ceil(label.length/15));
+  for(let a=0;a<lines;a++)text(g,x,131+a*20,label.slice(15*a,15*(a+1)).join('')+(a===2&&label.length>45?'…':''),14,chosen?colors.blue:'#485d7b',chosen?670:480);
+ }
+ const wrap=$('#mapwrap'),mid=(x0+(i-lo)*dx)*map.getBoundingClientRect().width/W;
+ if(mid-w/2<wrap.scrollLeft||mid+w/2>wrap.scrollLeft+wrap.clientWidth)wrap.scrollLeft=mid-wrap.clientWidth/2;
+ const trail=$('#trail');trail.replaceChildren();
+ const items=step.items;
+ if(!step.marks.some(m=>m.s.kind==='msg'))trail.append(make('span','条件与说明 · 本步无独立消息','rp-note'));
+ if(items.length)for(const [j,obj] of items.entries()){
+   if(j)trail.append('→');
+   const hit=step.marks.find(m=>obj.anchors?.includes(m.key));
+   const b=btn([obj.actor,obj.label].filter(Boolean).join(' · '),()=>hit&&focusIndex(hit.i));
+   b.disabled=!hit;trail.append(b);
+ }else trail.append(make('span',i===hi?r.result:r.desc));
+ if(!full&&valid(r))trail.append(btn('查看完整路径',()=>openPath(r,0,r.steps.length-1,i),'inline'));
+ const u=data[step.uc];
+ marksNow=step.marks.map(h=>anchor(u,h.i,h.s.kind==='msg'?'第 '+h.s.num+' 步':h.s.kind==='note'?'说明 · '+cut(h.s.text,12):cut(h.s.guard,16)));
+ focus=marksNow.find(m=>m.s.kind==='msg')||marksNow[0];
+ $('#seqtitle').textContent=u.code+'  '+u.name+' · 时序图';$('#count').textContent='共 '+u.count+' 条消息';
+ showSequence();
 }
-function trail(){
-  const list=$("#trail");list.replaceChildren();
-  const names=["航线飞行",plan?"备降途中遇障":"切换前遇障","执行避让",paths[out].title];
-  route().forEach((t,i)=>{
-    if(i){const arrow=document.createElement("span");arrow.textContent=(i===3&&out===2?"·":"→");list.append(arrow)}
-    const b=document.createElement("button"),code=document.createElement("b");
-    code.textContent=i===3&&out===2?"本用例":"UC-"+t.n;b.append(code,names[i]);b.onclick=()=>go(i);
-    b.setAttribute("aria-pressed",String(i===stage));b.dataset.pos=i;list.append(b);
-  });
-  $("#insight").textContent=paths[out].txt;
-  $("#seqtitle").textContent="UC-"+focus.n+"  "+uc(focus.n).name+" · 时序图";
-  $("#count").textContent=uc(focus.n).count+" 条消息";
+function pathContext(u,index){
+ if(mode!=='path'||!valid(segmentPath.r)||!Number.isInteger(index))return {};
+ const {r}=segmentPath,s=r.steps[stage],msg=s.marks.find(h=>h.s.kind==='msg'&&h.s.num===index+1);
+ if(!msg||u.code!==s.uc)return {};
+ // Use only evidence up to this occurrence. Never infer an earlier
+ // manoeuvre from a later step or from an alternative arm of this UC.
+ const past=r.steps.slice(0,stage+1).flatMap(x=>[x.branch,...x.marks.filter(h=>x!==s||h.i<=msg.i).flatMap(m=>m.context)]);
+ const hint=past.reverse().find(t=>/计划切换前遇障|暂停的是原航线任务|巡航段遇障|备降途中遇障|暂停的是备降任务|已在执行备降|接续原备降航段/.test(t));
+ const task=!hint?null:/备降途中遇障|暂停的是备降任务|已在执行备降|接续原备降航段/.test(hint)?'diversion':'route';
+ const lane=s.marks.filter(h=>h.i<msg.i&&h.s.kind==='msg'&&/^向[左右]侧子管道避让$/.test(h.s.text));
+ return {task,corridorFrom:lane.length===1?lane[0].s.num-1:null};
 }
-
+function pathScope(){
+ return mode==='path'?[segmentPath.r.id,segmentPath.r.hash,segmentPath.r.steps[stage].stepId,segmentPath.lo,segmentPath.hi].join('/'):'';
+}
 let token=0,selected=null;
+const playPoint=btn('',()=>{
+ const u=uc(focus.n),step=u.model.steps[selected];
+ if(step?.kind==='msg')play(u,step.num-1);
+});
+playPoint.id='playPoint';$('#continue').before(playPoint);
+function breakKey(u){return [u.row.id,pathScope()].join(':')}
 function focusIndex(i){
   const item=uc(focus.n).model.steps[i];
   const elmt=paper.querySelector(item.kind==="msg"?'[data-msg="'+item.num+'"]':'[data-uc-point="'+i+'"]');
@@ -2306,6 +2751,7 @@ function showSequence(){
     const picker=$("#seek");picker.replaceChildren(new Option("定位步骤…",""));
     u.model.steps.forEach((s,i)=>{
       let name=s.kind==="msg"?"第 "+s.num+" 步　"+s.text+"  "+(s.code||""):s.guard?"["+s.guard+"]":s.kind==="note"?"说明 · "+s.text:"";
+      if(s.kind==="else"&&s.guard?.startsWith("其他用例已提交指点备降指令"))name=s.guard.includes("悬停后失联")?"[A6 已收到操控员的备降指令，且未发生悬停后失联]":"[A6 已收到操控员的备降指令]";
       if(name)picker.add(new Option(name,i));
     });
     paper.querySelectorAll("[data-uc-point]").forEach(t=>{
@@ -2315,15 +2761,7 @@ function showSequence(){
   }
   const spots=$("#spots");
   let marks=marksNow;
-  if(mode==="route"){
-  const keys=[[p.mission,p.submit],[p.accept,plan?p.after:p.before,p.change],[p.avoid,...(out<=2?[p.resume]:[]),...(out<2?[p.feedback]:[]),paths[out].from],[paths[out].to]];
-  if(stage===3&&out===3)keys[3].push(pin(p.link.n,"else",plan?"正在备降且任务暂停":"尚未备降",plan?"备降暂停时的处置":"尚未备降时的处置"));
-  if(stage===3&&out===4)keys[3].push(p.guide);
-  if(stage===3&&out===1)keys[3].push(pin(p.divert.n,"block","备降仍在暂停，尚未恢复","未恢复时的限制"));
-  if(stage===3&&out===2)keys[3].unshift(p.wait);
-  if(stage===1&&!plan)keys[1].pop();
-  marks=Array.from(new Set(keys[stage])).sort((a,b)=>a.i-b.i);
-  }
+
   selected=null;updatePlay();
   spots.replaceChildren();
   for(const a of marks){
@@ -2351,20 +2789,7 @@ function toggle(id,force){
   b.setAttribute("aria-pressed",String(full));
   if(id==="trace"&&selected!=null)focusIndex(selected);
 }
-let idle=true;
-function go(i,pin){
-  if(i<0||i>=4)return;
-  if($("#diagram").classList.contains("zoom"))toggle("diagram",false);
-  controls();
-  $("#source").disabled=false;
-  $("#source").onclick=()=>showInfo("这条路径的依据",[p.submit,plan?p.afterRef:p.beforeRef,paths[out].ref,paths[out].to],
-    "摘自当前用例的时序说明、消息或条件。",out===0?"接续原航线按原任务和恢复状态定位，原文未指定唯一的接续消息。":"接续位置用于查阅，未新增跳转关系。");
-  stage=i;focus=pin||route()[i];renderMap();trail();showSequence();
-  if(!$("#trace").classList.contains("zoom")){
-    const top=$("#trace").getBoundingClientRect().top;
-    if(idle===false && top>innerHeight-357)st.scrollTop+=Math.min(top-20,top+375-innerHeight);
-  }
-}
+
 function showInfo(title,pins,intro="",extra=""){
   $("#infotitle").textContent=title;
   const box=$("#infobody");box.replaceChildren();
@@ -2380,19 +2805,22 @@ function showInfo(title,pins,intro="",extra=""){
 
 
 function updatePlay(){
- const u=uc(focus.n),bp=playBreak[u.row.id];
- $("#continue").textContent=bp?.source===u.src?"断点续播":"播放用例";
+ const u=uc(focus.n),bp=playBreak[breakKey(u)],step=u.model.steps[selected];
+ const pointed=mode==="path"&&marksNow.some(m=>m.i===selected&&m.s.kind==="msg");
+ playPoint.hidden=!pointed;
+ if(pointed)playPoint.textContent="播放第 "+step.num+" 步";
+ $("#continue").textContent=bp?.source===u.src&&bp.scope===pathScope()?"断点续播":"播放用例";
  $("#fromHere").hidden=u.model.steps[selected]?.kind!=="msg";
  $("#jdFollow").hidden=u.code===current;
 }
 function play(u,index,continuous=false){
- const key=u.row.id,stored=playBreak[key],from=Number.isInteger(index),single=from&&!continuous;
- const bp=!from&&stored?.source===u.src?stored:null;
+ const key=breakKey(u),stored=playBreak[key],from=Number.isInteger(index),single=from&&!continuous;
+ const scope=pathScope(),bp=!from&&stored?.source===u.src&&stored.scope===scope?stored:null;
  $("#ptitle").textContent=u.code+"　"+u.name+" · 时序动画";
  $("#player").showModal();
  let cursor;
- UcPlay.mount($("#mount"),u.src,{single,resumeAt:from?index:bp?.step,position:bp?.position,speed:bp?.speed,
-   onEnd(step,speed,position){cursor=step;playBreak[key]={step,speed,source:u.src,position}},
+ mountAnimation($("#mount"),u.src,u.row.id,{...pathContext(u,index),single,resumeAt:from?index:bp?.step,position:bp?.position,speed:bp?.speed,
+   onEnd(step,speed,position){cursor=step;playBreak[key]={step,speed,source:u.src,position,scope}},
    onClose(){
      $("#player").close();$("#mount").replaceChildren();
      const i=u.model.steps.findIndex(s=>s.kind==="msg"&&s.num===cursor+1);
@@ -2411,6 +2839,12 @@ function setMenu(open){
     menu.classList.toggle("jd-above",pos.bottom+menu.offsetHeight+12>innerHeight&&pos.top>menu.offsetHeight+12);
   }
 }
+if(window.UCMotion?.inspectMapping){
+  const audit=document.createElement("button");
+  audit.type="button";audit.textContent="动画映射检查";
+  audit.onclick=()=>mappingPanel(uc(focus.n)?.row.id);
+  menu.append(audit);
+}
 more.onclick=()=>setMenu(menu.hidden);
 function dismiss(e){if(!menu.contains(e.target)&&!more.contains(e.target))setMenu(false)}
 document.addEventListener("pointerdown",dismiss,true);
@@ -2423,23 +2857,25 @@ $("#player [data-close]").onclick=()=>UcPlay.finish();
 $("#info [data-close]").onclick=()=>$("#info").close();
 $("#info").onclose=()=>{if(refreshNeeded)reloadPaths()};
 $("#about").onclick=()=>showInfo("路径如何生成",[],
- "按当前记录的时序原文查找明确的转入、转到、接续和部分指明具体动作的处置要求。同一目标在不同条件下分别保留。选择条件核对来源，选择目标查看完整时序。目标默认从首条消息打开。",
+ "执行路径按 A12 逐步展示，待核步骤可查看依据，不自动跨用例播放。播放用例会打开完整时序。转入和转出按 A04 原文查找明确接续。同一目标在不同条件下分别保留。选择条件核对来源，选择目标查看完整时序。目标默认从首条消息打开。",
  "仅提及、结果字段里的引用、目标缺失或无法唯一识别时，归入其他提及。同一用例有可以核对的连续路径时，可在该用例下查看。接续点只用于定位，不表示已执行或专业裁决。");
 $("#magnify").onclick=()=>toggle("diagram");$("#zoomseq").onclick=()=>toggle("trace");
 $("#seek").onchange=e=>{if(e.target.value!=="")focusIndex(+e.target.value)};
 $("#detail").onclick=()=>showUC(uc(focus.n).row);
 $("#toCatalog").onclick=()=>{sel.mode="overview";renderChips();renderList(document.getElementById("ucSearch").value);renderMain()};
 origin.onchange=()=>follow(origin.value);
-direction.onchange=()=>{mode=direction.value;idx=0;if(mode==="route")go(0);else explore()};
-$("#prior").onclick=()=>{idx--;explore(0)};
-$("#later").onclick=()=>{idx++;explore(0)};
+direction.onchange=()=>{mode=direction.value;idx=0;restore()};
+$("#prior").onclick=()=>{if(mode==='path')drawPath(stage-1);else{idx--;explore(0)}};
+$("#later").onclick=()=>{if(mode==='path')drawPath(stage+1);else{idx++;explore(0)}};
 function restore(saved){
- if(saved){current=saved.current;mode=saved.mode;idx=saved.idx;plan=saved.plan;out=saved.out}
- if(mode==="route"){
-   const at=saved?.stage??0,base=route()[at],u=uc(base.n);
-   go(at,saved?.point!=null?anchor(u,saved.point,"上次位置"):base);
+ if(saved){current=saved.current;mode=saved.mode;idx=saved.idx}
+ if(mode==='path'){
+   const options=related(current).filter(valid);
+   const r=saved?.id?options.find(x=>x.id===saved.id):options.find(x=>x.steps.length>1&&x.steps[0].uc===current)||options[0];
+   if(r)openPath(r,saved?.lo??0,saved?.hi??r.steps.length-1,saved?.stage??Math.max(0,r.steps.findIndex(x=>x.uc===current)),true);
+   else {mode='';explore()}
  }else explore(saved?.stage);
- if(saved?.selected!=null)requestAnimationFrame(()=>{if(host.isConnected)focusIndex(saved.selected)});
+ if(saved?.selected!=null)requestAnimationFrame(()=>{if(host.isConnected&&uc(focus.n)?.model.steps[saved.selected])focusIndex(saved.selected)});
 }
 $("#history").onclick=()=>restore(history.pop());
 function escape(e){
@@ -2451,10 +2887,10 @@ document.addEventListener("keydown",escape);
 disposeJourney=()=>{
   ++token;document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",dismiss,true);
   if($("#player").open)UcPlay.finish();
-  journeyMemo={...save(),stamp,history};
+  journeyMemo={...save(),stamp,history};if(browsing)initialShelf=browsing;
   disposeJourney=null;
 };
-restore(memo);idle=false;
+restore(memo);if(initialShelf){const key=initialShelf;initialShelf="";browse(key)}
 
 
 }
@@ -2465,4 +2901,6 @@ restore(memo);idle=false;
     registerDataChange();
     if (typeof strip === "function") strip("v" + VER);
   };
-})();
+  init();
+})(source);
+};

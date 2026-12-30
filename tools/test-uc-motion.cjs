@@ -360,3 +360,161 @@ console.log('Per-message semantics, wrapped notes and pinned guards passed');
  assert.equal(other.curP,undefined);
  console.log('Contextual speech, distinct local actions and mid-step resume passed');
 }
+
+// The branch UI must preview a concrete transition, not count all enclosed
+// messages as mandatory or synthesize a new step from a note.
+const preview=(model,id,index=0,skip=false)=>UCMotion.branchEffect(model,{id,index,skip});
+const noteArm=preview(fork,0,2);
+assert.deepEqual(noteArm.next,{i:4});
+assert.deepEqual(noteArm.skipped,['第 2–4 步']);
+assert.equal(noteArm.span,'');
+assert.deepEqual(noteArm.join,noteArm.next);
+assert.equal(noteArm.location,'第 5 步');
+assert.equal(preview(fork,0).nested,true);
+assert.deepEqual(preview(fork,1,0,true).next,{i:4});
+assert.deepEqual(preview(fork,2).next,{halt:2});
+assert.deepEqual(preview(fork,2,0,true).next,{i:5});
+assert.deepEqual(preview(branchExit,0,2).next,{ask:1});
+assert.deepEqual(preview(branchExit,0,2).join,{ask:2});
+assert.deepEqual(preview(outer,1,0,true).next,{halt:0});
+const split=scenario(['alt A','A->>B: a','else B','A->>B: b','else C','A->>A: c','end','B->>A: done']);
+const center=preview(split,0,1);
+assert.deepEqual(center.skipped,['第 1 步','第 3 步']);
+assert.deepEqual(center.next,{i:1});
+assert.deepEqual(center.join,{i:3});
+console.log('Branch preview, nested decisions, note-only joins and early stops passed');
+
+// A viewer can compare actual actions without reading step offsets.
+// Do not preview a sibling, a conditional success or a join as a local action.
+const storyOf=(model,id,index=0,skip=false)=>UCMotion.branchStory(model,preview(model,id,index,skip));
+const narrative=storyOf(fork,0);
+assert.match(narrative.body,/GAC-A6.*开始/);
+assert.doesNotMatch(JSON.stringify(narrative),/跳过|第 [0-9]|回传|拒绝通知|合流/);
+assert.equal(storyOf(fork,0,2).body,'等待处理');
+assert.match(storyOf(fork,0,2).action,/合流/);
+assert.match(storyOf(branchExit,0,2).body,/需要中止/);
+assert.match(storyOf(fork,2).action,/结束/);
+assert.match(storyOf(fork,2,0,true).body,/下一步/);
+const samplePath=scenario(['alt 请求处理','A->>B: 发起请求','B->>B: 核实请求','B-->>A: 返回核实结果',
+ 'else 复用上次请求','Note over B: 核对上次请求','end','B->>B: 后续检查']);
+assert.match(storyOf(samplePath,0).follow,/GAC-A6 → 操控员.*返回核实结果/);
+assert.doesNotMatch(storyOf(samplePath,0).follow,/后续检查/);
+assert.equal(storyOf(samplePath,0,1).art,undefined);
+console.log('Viewer choices keep actors, next checks and sibling actions separate');
+
+{
+ // A command must not advance the aircraft. Current and earlier movement
+ // wording resolve to the same corridor legs.
+ const lane=flightSteps(['O->>A: 向左侧子管道避让指令','A->>A: 向左侧子管道避让',
+  'A->>A: 向右侧子管道避让','A->>A: 按回中指令从左侧或右侧子管道返回中间子管道']);
+ assert.equal(lane[0].visual.kind,'transfer');
+ assert.notEqual(lane[0].action,'avoidLeft');
+ assert.deepEqual(lane.slice(1).map(m=>m.action),['avoidLeft','avoidRight','recenter']);
+ assert(lane.every(m=>m.phase!=='station'));
+ const info=flightSteps(['A->>A: 提供航空器当前航向','A->>A: 提供航空器对地水平速度',
+  'A->>A: 计算剩余可飞时间和任务可达性','A->>A: 在进近阶段减速下降','A->>A: 修正着陆偏差']);
+ assert.deepEqual(info.slice(0,3).map(m=>m.visual.kind),['heading','groundSpeed','endurance']);
+ assert.equal(info[3].phase,'final');
+ assert.equal(info[4].action,'align');
+ const ops=flightSteps(['连接补能接口','与充电桩交换充电参数和状态','控制高压电池充电',
+  '主动中止充电','断开补能装置','连接系留装置','将航空器运往目的地'].map(t=>'A->>A: '+t));
+ assert.deepEqual(ops.map(m=>m.visual.kind),['plug','chargeData','charging','chargeStop','unplug','tether','transport']);
+ console.log('Flight, telemetry and ground action cues passed');
+}
+
+{
+ // Descent and pressure/telemetry messages may share verbs with other tasks.
+ const flow=scenario([
+  'participant S as 起降场地',
+  'alt UC-13《链路降级处置》确认悬停后持续失联，已转入自动着陆',
+  'Note over B: 已进入自动着陆，无须按键',
+  'else 操控链路可用，操控员决定途中就地着陆且尚未发令',
+  'A->>A: 在操作界面按“一键着陆”并二次确认','A->>B: 一键着陆请求（IF-11-01）','end',
+  'break 未收到有效着陆请求，且未启动失联自动着陆，也未启动自主紧急着陆',
+  'Note over B: 不执行下降','end',
+  'opt 已收到有效着陆请求或已启动悬停后失联自动着陆，且无须紧急着陆',
+  'B->>B: 下降至着陆点','B->>B: 产生飞行所需推力','end',
+  'loop 就地着陆开始至接地前','B->>B: 悬停等待','B->>B: 继续飞行','end',
+  'opt A6 接触地面','S->>B: 起降场地对航空器的支撑反力与着陆冲击','end',
+  'B->>B: 提供航空器接地或离地状态','B->>B: 依据接地状态报告迫降着陆结果']);
+ assert.deepEqual(UCMotion.route(flow,-1,{id:0,index:0}),{ask:2});
+ assert.deepEqual(UCMotion.route(flow,-1,{id:0,index:1}),{i:0});
+ const s=UCMotion.plan(flow);
+ assert.equal(s[0].visual.kind,'landKey');
+ assert.equal(s[2].phase,'siteDescent');
+ assert(s[2].level>s[2].endLevel&&s[3].endLevel>0);
+ assert.equal(s[4].phase,'siteWait');
+ assert.equal(s[5].action,'resumeDescent');
+ assert(s[5].level>s[5].endLevel&&s[5].endLevel>0);
+ assert.equal(s[7].phase,'siteCheck');
+ assert.equal(s[8].endLevel,0);
+ const refs=UCMotion.plan(scenario(['A->>B: 拆出的载荷（IF-01-01）','A->>B: 装车载荷（IF-01-02）',
+  'A->>B: 载荷状态信息（IF-01-03）','A->>B: 乘员应急撤离（IF-01-04）',
+  'A->>B: 辅助乘员登机（ACT-01-01）','A->>A: 连接外部冷却设施','A->>A: 连接外部电源',
+  'A->>A: 选择抑制避障悬停','B->>B: 停止响应避障悬停请求']));
+ assert.deepEqual(refs.slice(0,5).map(m=>m.medium?.category),['物料','能量',undefined,'人员',undefined]);
+ assert(refs[4].directed);
+ assert.deepEqual(refs.slice(5).map(m=>m.visual.kind),['coolIn','plug','pickSetting','toggleOff']);
+ console.log('Descent context, link loss and exchange meanings passed');
+}
+
+// Isolate the model contract from live records and SDK credentials. Synthetic
+// keys deliberately do not occur in the shipped depiction catalogue.
+async function testLinkedAnimation(){
+ const vm=require('node:vm'),fs=require('node:fs');
+ const env={window:{}};
+ const src=fs.readFileSync(__dirname+'/uc-motion.js','utf8');
+ vm.runInNewContext(src.replace('window.UCMotion={','window.UCMotion={catalog,fingerprint,sequenceKey,branchKey,scopeList,sigLinks,idKey,'),env);
+ const M=env.window.UCMotion;
+ const grid=(name,fields,records)=>({id:name,records,
+   getFieldMetaList:async()=>fields.map(k=>({id:k,name:k})),
+   getRecordsByIds:async ids=>records.filter(r=>ids.includes(r.recordId))});
+ const row=(recordId,fields)=>({recordId,fields});
+ const links=(...ids)=>[{record_ids:ids}];
+ const aircraft=Object.entries(M.catalog.roles).find(([,v])=>v[0]==='GAC-A6')[0];
+ const pilot=M.idKey('pilot');
+ M.catalog.roles[pilot]=['R','测试角色'];
+ const id='testAction',code='ACT-98-11',title='向左侧子管道避让';
+ const scope=row('testUc',{'产生行为':links(id),'关联接口信息':links('port'),'主执行者':links('pilot')});
+ const actor=row('pilot',{'名称':'测试角色','相关方编号':'R'});
+ const act=row(id,{'行为编号':code,'行为名称':title,'执行主体':links('local-row:'+aircraft)});
+ const another={...act,recordId:'other'};
+ const port=row('port',{'接口编号':'IF-98-12','承载数据':'测试请求','方向':'测试角色→GAC-A6','接口类别':'信息'});
+ const vehicle=row('local-row:'+aircraft,{'名称':'GAC-A6','相关方编号':'GAC-A6'});
+ const tables={p:grid('p',Object.keys(actor.fields),[actor,vehicle]),a:grid('a',Object.keys(act.fields),[act,another]),f:grid('f',Object.keys(port.fields),[port])};
+ const fields=Object.entries({'主执行者':'p','产生行为':'a','关联接口信息':'f'}).map(([name,tableId])=>({name,id:name,property:{tableId}}));
+ const text='sequenceDiagram\nactor U as 测试角色\nparticipant V as GAC-A6\nU->>V: 测试请求（IF-98-12）\nalt 允许避让\nV->>V: '+title+'（'+code+'）\nend';
+ const raw=SeqView.parse(text);
+ const frames=M.timeline(raw,text).steps;
+ M.catalog.uc[M.idKey('testUc')]=['UC-98',M.branchKey(raw),M.sequenceKey(raw),M.scopeList(frames)];
+ M.catalog.defs[M.idKey(id)]=[code,M.fingerprint(title),aircraft,aircraft,M.fingerprint('|'),M.catalog.recipes.push(['avoidLeft',null])-1,title];
+ const get=async(source=text)=>{
+   const model=await M.readModel({getTable:async id=>tables[id]},fields,[scope]);
+   return M.timeline(SeqView.parse(source),source,model.get('testUc'));
+ };
+ const valid=await get(),r=M.plan(valid);
+ assert.equal(r[1].action,'avoidLeft');assert.equal(r[0].before.phase,r[0].after.phase);
+ assert.equal(r[0].action,'send');
+ port.fields['方向']='GAC-A6→测试角色';
+ assert.equal(M.plan(await get())[0].binding.reason,'direction');
+ port.fields['方向']='测试角色→GAC-A6';
+ scope.fields['产生行为']=links(id,'other');
+ assert.equal(M.plan(await get())[1].binding.reason,'ambiguous');
+ scope.fields['产生行为']=links('other');
+ assert.equal(M.plan(await get())[1].action,'neutral');
+ scope.fields['产生行为']=links(id);
+ const changed=await get(text.replace('允许避让','等待确认'));
+ assert.equal(M.plan(changed)[1].action,'neutral');
+ valid.i=1;valid.curP=.65;changed.i=1;
+ assert.equal(M.restorePosition(changed,M.position(valid)),false);
+ assert.equal(changed.i,0);
+ act.fields['行为名称']='向右侧子管道避让';
+ const reversed=M.plan(await get(text.replace(title,act.fields['行为名称'])))[1];
+ assert.equal(reversed.binding.reason,'changed');assert.equal(reversed.action,'neutral');
+ act.fields['行为名称']=title;act.fields['执行主体']=links('pilot');
+ assert.equal(M.plan(await get())[1].binding.reason,'actor');
+ tables.a=null;
+ assert.equal(M.plan(await get())[1].binding.reason,'permission');
+ console.log('Linked records, scope, direction, meaning changes and stale resume tests passed');
+}
+testLinkedAnimation().catch(error=>{console.error(error);process.exitCode=1});

@@ -436,10 +436,10 @@
   </header>
   <div id="strip">脚本加载中…</div>
   <main>
-    <div id="side"><h4>双向引用字段</h4><div id="cards"></div></div>
+    <div id="side"><h4>关联字段</h4><div id="cards"></div></div>
     <div id="stage">
       <svg id="graph" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid meet"></svg>
-      <div class="hint" id="hint">左侧选择一个<b>双向引用字段</b><br/>这里会画出它的关联关系</div>
+      <div class="hint" id="hint">左侧选择一个<b>关联字段</b><br/>这里会画出它的关联关系</div>
     </div>
   </main>
 </div>
@@ -475,7 +475,7 @@ const TBL_NAMES = {
   "tblZhT66qcDjJeHm":"A07_驾驶员技能","tbl09tRQdaVcPRky":"A08_飞行阶段","tblUaxymLRvJMt7F":"A09_UAS级功能清单",
   "tblNaKV2cfJJb1Th":"A10_UAS级功能清单（2.0草稿）","tbl09tRQdaVcPRky ":"A08_飞行阶段"
 };
-const VER = "0.9.154";
+const VER = "0.9.155";
 const RAW = {};   // 运行时状态暂存：取数路线、错误信息
 const NS = "http://www.w3.org/2000/svg";
 const api = { sdk:null, base:null, table:null, tableName:"", viewName:"", fields:[], records:[], tables:{}, linkFields:[], selected:null };
@@ -642,22 +642,33 @@ async function boot(){
     api.records = await loadAllRecords(api.table);
 
     var isTree = (typeof window.canRenderTree === "function" && window.canRenderTree());
-    var isUC = !isTree && (typeof window.canRenderUC === "function" && window.canRenderUC());
+    const entry=window.UCPaths?.kind(api.fields);
+    var isUC = !isTree && (entry==='A02'||entry==='A12'||(typeof window.canRenderUC === "function" && window.canRenderUC()));
     api.mode = isTree ? "tree" : (isUC ? "uc" : "relation");
     function applyTableName(){
-      var suffix = isTree ? " · 功能树" : (isUC ? " · UC 图" : " · 关系视图");
+      var suffix = isTree ? " · 功能树" : (isUC ? (entry==="A02"?" · 场景视图":entry==="A12"?" · 路径视图":" · UC 图") : " · 关系视图");
       document.getElementById("hTitle").textContent = api.tableName + suffix;
       var tt = document.querySelector(".tree-title");
-      if (tt) tt.textContent = api.tableName + (isTree ? " · 功能树" : " · UC 图");
+      if (tt) tt.textContent = api.tableName + suffix;
     }
     applyTableName();
     if (isTree){
       window.renderFunctionTree();
     } else if (isUC){
-      window.renderUCView();
+      try{
+        const library=await UCPaths.read(api);
+        window.renderUCView(library.source,library);
+      }catch(error){
+        if(entry==='A04')window.renderUCView(api);
+        else{
+          const stage=document.getElementById('stage');
+          stage.textContent='无法读取场景用例或执行路径。请核对表结构和读取权限。';
+          const retry=document.createElement('button');retry.textContent='重新读取';retry.onclick=()=>location.reload();stage.append(retry);
+        }
+      }
     } else {
       strip("v" + VER + " · " + api.tableName + " ｜ 字段 " + api.fields.length + " ｜ 记录 " + api.records.length
-        + " ｜ 双向引用 " + api.linkFields.length + " ｜ 取数 " + (RAW.loadPath || "-"));
+        + " ｜ 关联字段 " + api.linkFields.length + " ｜ 取数 " + (RAW.loadPath || "-"));
       renderCards();
     }
 
@@ -666,7 +677,7 @@ async function boot(){
       .then(function(metas){
         (metas || []).forEach(function(t){ api.tables[t.id] = t.name || api.tables[t.id] || t.id; });
         var live = api.tables[api.table.id];
-        if (live && live !== api.tableName){ api.tableName = live; applyTableName(); if (!isTree) renderCards(); }
+        if (live && live !== api.tableName){ api.tableName = live; applyTableName(); if (!isTree&&!isUC) renderCards(); }
       })
       .catch(function(){});
   } catch (e){
@@ -680,7 +691,7 @@ function renderCards(){
   box.innerHTML = "";
   if (!api.linkFields.length){
     var summary = (api.fields || []).map(function(f){ return f.name + ":" + f.type + (f.property && (f.property.table_id||f.property.tableId) ? "→关联" : ""); }).join(" ｜ ");
-    box.innerHTML = '<div style="color:#9aa3b5;font-size:12.5px;padding:8px;line-height:1.8">没有识别到双向引用字段<br>字段清单：<br>' + summary + '</div>';
+    box.innerHTML = '<div style="color:#9aa3b5;font-size:12.5px;padding:8px;line-height:1.8">没有识别到关联字段<br>字段清单：<br>' + summary + '</div>';
     return;
   }
   api.linkFields.forEach((f, i) => {

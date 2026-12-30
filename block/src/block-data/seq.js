@@ -33,16 +33,16 @@
         var type = m[1], guard = m[2].trim();
         if (type === "rect") guard = "rect";
         stack.push({ type: type, guard: guard, start: steps.length });
-        steps.push({ kind: "block", type: type, guard: guard, id: stack.length });
+        steps.push({ sourceText:s, kind: "block", type: type, guard: guard, id: stack.length });
         return;
       }
       if ((m = s.match(/^(else|and|option)\b\s*(.*)$/))){
-        steps.push({ kind: "else", operator: m[1], guard: m[2].trim() || "", id: stack.length }); return;
+        steps.push({ sourceText:s, kind: "else", operator: m[1], guard: m[2].trim() || "", id: stack.length }); return;
       }
       if (s === "end"){
         if (stack.length){
           var b = stack.pop();
-          steps.push({ kind: "blockend", type: b.type, id: b.start });
+          steps.push({ sourceText:s, kind: "blockend", type: b.type, id: b.start });
           blocks.push({ type: b.type, guard: b.guard, start: b.start, end: steps.length - 1 });
         } else if (curBox) curBox = null;
         return;
@@ -50,17 +50,17 @@
       if (/^(activate|deactivate|title|autonumber)\b/.test(s)) return;
       if (/^links?\b/.test(s)) return;
       if ((m = s.match(/^Note\s+over\s+([^:]+):\s*(.+)$/))){
-        steps.push({ kind: "note", over: m[1].trim(), text: m[2].trim() }); return;
+        steps.push({ sourceText:s, kind: "note", over: m[1].trim(), text: m[2].trim() }); return;
       }
       if ((m = s.match(/^Note\s+(left of|right of)\s+(\w+)\s*:\s*(.+)$/))){
-        steps.push({ kind: "note", over: m[2], text: m[3].trim() }); return;
+        steps.push({ sourceText:s, kind: "note", over: m[2], text: m[3].trim() }); return;
       }
       if ((m = s.match(/^(\w+)\s*(--?>>|--?x|--?\)|--?>)\s*[+-]?(\w+)\s*:\s*(.+)$/))){
         var label = m[4].trim(), code = null;
         var cm = label.match(/[（(]([A-Z]{2,4}-\d{2}-\d{2})[）)]/);
         if (cm){ code = cm[1]; label = label.replace(/[（(][A-Z]{2,4}-\d{2}-\d{2}[）)]/, "").trim(); }
         num += 1;
-        steps.push({ kind: "msg", frm: m[1], to: m[3], arrow: m[2], dashed: m[2].indexOf("--") === 0, text: label, code: code, num: num });
+        steps.push({ sourceText:s, kind: "msg", frm: m[1], to: m[3], arrow: m[2], dashed: m[2].indexOf("--") === 0, text: label, code: code, num: num });
         return;
       }
       unknown.push(s);
