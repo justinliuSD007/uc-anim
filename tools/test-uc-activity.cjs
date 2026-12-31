@@ -78,3 +78,31 @@ assert.equal(legText(unexpected),unexpected.context);
 const [changed]=sample('需人工复核且确认时转 UC-02','航空器飞出电子围栏','UC-02');
 assert.equal(legText(changed),'飞出电子围栏，需人工复核且确认');
 console.log('Concise labels, source changes, conditional actions and priority passed');
+
+// A single note may point to two UCs, or refer to the same UC twice.
+// The displayed excerpt must be tied to the chosen occurrence and direction.
+const {legReading,legSpan}=env;
+const excerpt=e=>{
+  const {start,end}=legSpan(e);
+  return e.text.slice(start,end);
+};
+second.context=first.context;
+assert.equal(legReading(second).routes.length,2);
+assert.equal(legReading(second).routes[0].edge,second);
+assert.equal(legReading(first).routes[1].edge,first);
+assert.equal(legReading(first).routes[0].guard,'例外条件成立');
+assert.equal(excerpt(first),'按 UC-02《处理》处理');
+assert.equal(excerpt(second),'例外优先转 UC-03');
+assert.equal(excerpt(other),'需要接手时按“确认”，转 UC-03');
+assert.equal(legReading(other).routes.length,1);
+assert.equal(legReading(y).routes.length,1);
+assert.equal(excerpt(y),'部件故障转 UC-03');
+const [again]=sample('参照 UC-02 的说明。确认失败时转 UC-02','确认失败','UC-02');
+again.offset=again.text.lastIndexOf('UC-02');
+assert.equal(excerpt(again),'确认失败时转 UC-02');
+second.context='新条件甲或新条件乙';
+assert.equal(legReading(second).routes.length,1);
+assert.equal(legReading(second).routes[0].guard,second.context);
+assert.equal(legReading(manual).routes[0].effect,'');
+assert.equal(legReading(manual).routes[0].edge,manual);
+console.log('Transition reading, guard changes, shared notes and mention offsets passed');
