@@ -73,18 +73,19 @@ window.UCPaths=(()=>{
     if(!path.code||!byPath.get(path.code))path.warnings.push('路径编号缺失或重复');
     if(!c||!f||!path.scenes.length||!path.phases.length||p.target('运行场景')!==c.t.table.id||p.target('涉及用例')!==u.t.table.id||p.target('飞行阶段')!==f.t.table.id||
       path.phases.length!==p.ids(path.r,'飞行阶段').length||path.scenes.some(id=>!byId.has(id)))path.warnings.push('路径关联目标待核');
-    const docs=new Map(),refs=Object.keys(j.sources),steps=unique(j.steps,s=>s.stepId);
+    const docs=new Map(),changed=new Set(),refs=Object.keys(j.sources),steps=unique(j.steps,s=>s.stepId);
     if(refs.length!==links.length||refs.some(k=>!j.steps.some(s=>s.uc===k)))path.warnings.push('涉及用例与步骤不一致');
     await Promise.all(refs.map(async code=>{
       const row=use.get(code),s=j.sources[code];
       if(!row||!row.src||s.recordId!==row.id||!links.includes(row.id))return;
       if(!cached.has(row.id))cached.set(row.id,indexSource(row.src));
       const doc=await cached.get(row.id);
-      if(doc.hash===s.sourceHash&&!doc.model.unknown.length)docs.set(code,doc);
+      if(doc.hash!==s.sourceHash)changed.add(code);
+      else if(!doc.model.unknown.length)docs.set(code,doc);
     }));
     for(const step of j.steps){
       const row=use.get(step.uc),doc=docs.get(step.uc),marks=[];
-      let issue=!step.stepId||!steps.get(step.stepId)?'步骤标识无效':!doc?'用例关联或时序已变化':'';
+      let issue=!step.stepId||!steps.get(step.stepId)?'步骤标识无效':changed.has(step.uc)?'时序版本已变化':!doc?'用例关联或时序已变化':'';
       for(const key of list(step.anchors)){
         const a=j.anchors[key],hit=a&&doc?.points.get(a.sha256+'/'+a.occurrence);
         const type=hit&&({msg:'message',note:'note',block:'gate',else:'gate'})[hit.s.kind];
@@ -626,6 +627,77 @@ main:has(#journey) #side{display:none!important}
 #journey #trail .rp-note{color:#415579;font-size:12px;padding:2px 8px;background:#edf2ff;border-radius:5px;white-space:nowrap}
 
 `;
+    style.textContent+=`#journey .hub-tabs{display:flex;gap:3px;border-radius:8px;padding:3px;border:1px solid #d9dfeb;background:#edf0f7}
+#journey .hub-tabs button{background:transparent;border-color:transparent;font-weight:600;padding:5px 14px;white-space:nowrap}
+#journey .hub-tabs button[aria-pressed=true]:hover{background:#363b8b}
+#journey #map [data-peer]:hover .outline{fill:#f3f5ff}
+#journey .hub-detail{border-top:1px solid #dce3ef;background:#f8faff;padding:8px 18px 11px;line-height:1.65;font-size:14px}
+#journey .hub-head,#journey .hub-choices,#journey .hub-refs,#journey .hub-quote{display:flex;align-items:center;gap:7px 10px;flex-wrap:wrap}
+#journey .hub-head{color:#39418e}
+#journey .hub-head span{font-size:13px;color:#60708d}
+#journey .hub-head .inline{margin-left:auto}
+#journey .hub-refs{padding:14px 18px;max-height:28vh;overflow:auto}
+#journey .hub-choices{margin:6px 0 10px;max-height:148px;overflow:auto;padding:2px 0}
+#journey .hub-choices button,#journey .hub-refs button{font-size:13px;text-align:left;white-space:normal;padding:5px 10px}
+#journey .hub-choices button[aria-pressed=true],#journey .hub-refs button[aria-pressed=true]{color:white;background:#42469a;border-color:#42469a}
+#journey .hub-guard{font-weight:620;color:#384c6e}
+#journey .hub-quote>div{flex:1 1 260px;max-height:120px;overflow:auto;overflow-wrap:anywhere}
+#journey .hub-quote mark{font-weight:700;background:#dce3ff;color:#303884;border-radius:3px}
+#journey .hub-caption{color:var(--muted);font-size:13px;padding:0 22px}
+#journey .head #pathPicker{max-width:min(100%,455px);font-weight:650;color:#383e8f;text-overflow:ellipsis}
+#journey #pathShelf .rp-top,#journey #pathShelf .rp-top .rp-tabs{flex-wrap:wrap}
+#journey #pathShelf .rp-top .rp-tabs{margin:0}
+#journey .diagram.zoom .hub-detail{max-height:42vh;overflow:auto}
+#journey .diagram.zoom #mapwrap{display:block;min-height:0}
+#journey .diagram.zoom:not(.rp-path) #map{margin:2vh auto}
+@media(max-width:680px){
+ #journey .hub-tabs button{padding:5px 10px}
+ #journey .hub-detail,#journey .hub-refs{padding:8px 10px}
+ #journey .j-bar{gap:6px}
+ #journey #origin{max-width:calc(100% - 106px)}
+ #journey .hub-quote{gap:2px}
+ #journey .hub-head .inline{margin-left:0}
+}
+#journey #pathShelf .rp-top .rp-tabs{padding:0;border:0}
+#journey #pathShelf .rp-line>div{flex:1 1 65%;min-width:0}
+#journey #pathShelf .hub-route{line-height:1.8;overflow-wrap:anywhere;color:#415579}
+#journey #infobody .hub-warning{color:#85511e;background:#fff4e3;border-radius:7px;padding:8px 12px;margin:0 0 10px}
+#journey #infobody summary{cursor:pointer;color:#4b568d}
+#journey #infobody details{margin-bottom:12px}
+#journey .hub-empty:not(.rp-path) .subtitle{display:inline}
+#journey .hub-empty:not(.rp-path) .head{flex-wrap:wrap}
+#journey #pathShelf .rp-top .rp-tabs button{margin-left:0}`;
+    style.textContent+=`#journey #trace:not(.zoom) #sequence{overflow:visible;max-height:none;min-height:0;scrollbar-gutter:auto}
+#journey #trace:not(.zoom) #sheet{min-width:0;width:min(100%,var(--reading-short,100%))}
+#journey #trace:not(.zoom) #frozen{top:var(--dock-h,50px);z-index:4}
+#journey #trace:not(.zoom) .seqlabel{position:sticky;top:0;background:#fff;z-index:5;box-shadow:0 2px 10px #1d326209}
+#journey #trace .seqlabel{gap:10px;padding:7px 13px}
+#journey .read-jump{background:#eef1ff;border:0;color:#393f90;font-weight:600;min-width:114px;white-space:nowrap}
+#journey .read-track{width:clamp(100px,14vw,220px);height:5px;accent-color:#42469a;cursor:pointer}
+#journey .read-context{font-size:14px;font-weight:650;color:#42469a;max-width:24vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#journey #count{font-variant-numeric:tabular-nums;min-width:116px;text-align:center}
+#journey .head{padding:7px 16px}
+#journey #diagram:not(.zoom) .head h1{font-size:17px}
+#journey .trace{margin-top:9px}
+#journey #mapwrap{background-size:20px 20px}
+.uc-stage:has(#journey){padding-top:0;overflow-anchor:none;scrollbar-gutter:stable}
+@media(max-width:1050px){#journey .read-track{display:none}}
+@media(max-width:860px){#journey .read-context{display:none}}
+#journey{padding-top:10px}
+#journey #trace.zoom .read-jump{display:none}
+#journey .read-jump.to-top{background:#42469a;color:#fff;box-shadow:0 1px 3px #181e5015}
+#journey .read-jump.to-top:hover{background:#333780}
+#journey .read-top{position:fixed;z-index:6;width:38px;height:38px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid #cdd5ee;box-shadow:0 3px 15px #27376424;background:#fff;color:#42469a}
+#journey .read-top:hover{background:#42469a;color:#fff}
+@media(max-width:860px){#journey .read-context{display:none}}
+@media(max-width:690px){#journey .seqlabel #count{display:none}#journey .seqlabel #seqtitle{font-size:13px}}
+@media(max-width:540px){#journey .seqlabel .actions{margin-left:auto}}`;
+    style.textContent+=`
+#journey #map .leg-choice.leg-lit .outline{fill:#f0f2ff;stroke:#42469a;stroke-width:2.2}
+#journey #diagram .leg-back{font-weight:600;color:#42469a;background:#f1f3fe;border-color:#d8def8}
+#journey #diagram .leg-back:hover{background:#e6eaff}
+#journey .diagram.zoom #mapwrap{overflow:auto}
+`;
     document.head.appendChild(style);
   }
 
@@ -840,7 +912,7 @@ main:has(#journey) #side{display:none!important}
     function findUC(id){ return ucs.filter(function(x){ return x.id === id; })[0]; }
 
     function renderChips(){
-      document.getElementById("ucDomains").innerHTML = '<button id="ucJourney">跨用例活动图</button>' +
+      document.getElementById("ucDomains").innerHTML = '<button id="ucJourney">用例活动图</button>' +
         '<span class="dom-chip' + (sel.mode === "overview" ? " on" : "") + '" data-dgm="__all__">UC 总览</span>'
         + diagrams.map(function(d){
             var on = (sel.mode === "diagram" && sel.diagram === d) || (sel.mode === "detail" && sel.uc && sel.uc.diagram === d);
@@ -1005,6 +1077,14 @@ main:has(#journey) #side{display:none!important}
         return old;
       }
       var out=[],ins=[], m=model(u), tab="out",rev=0;
+      let paths;
+      function pathLabel(a){
+        if(a.caption)return a.caption;
+        paths??=collectPaths();
+        const r=a.ref;
+        const direct=paths[a.from.no]?.outs.filter(e=>e.i===r.i&&e.code===r.code&&e.text===r.text);
+        return a.caption=direct?.length===1?legText(direct[0]):shortGuard(r.branch);
+      }
       live.forEach(function(x){
         model(x).refs.forEach(function(r){
           var t=byNo.get(r.code);
@@ -1050,7 +1130,7 @@ main:has(#journey) #side{display:none!important}
         if(which==="act"||which==="msg"){evidence(box,which,rev);return;}
         if(which==="draft"){draftList(box);return;}
         var incoming=which==="in", links=incoming?ins:out;
-        box.innerHTML='<div class="up-row up-bar"><small>按时序中每次提及的位置列出。仅作核对，不自动判为转入或返回。</small>'+
+        box.innerHTML='<div class="up-row up-bar"><small>仅列时序提及，未必发生跳转。</small>'+
           '<input class="up-end" type="search" placeholder="筛选用例、条件或原文" aria-label="筛选处置路径"></div><div class="up-list"></div>';
         var list=box.querySelector(".up-list"),input=box.querySelector("input");
         function draw(){
@@ -1061,15 +1141,21 @@ main:has(#journey) #side{display:none!important}
             // endpoint; prose still matches the complete note and condition.
             const endpoint=incoming?a.from.no:r.code;
             if(/^uc-\d{2,}$/.test(q)?endpoint.toLowerCase()!==q:
-              q&&!(label+" "+r.branch+" "+r.text).toLowerCase().includes(q))return "";
-            return '<div class="up-row"><div class="up-bar"><span class="up-tag">'+esc(r.branch)+'</span><span> '+(incoming?'来自':'→')+'</span>'+
+              q&&!(label+" "+r.branch+" "+r.text+" "+pathLabel(a)).toLowerCase().includes(q))return "";
+            return '<div class="up-row"><div class="up-bar"><span class="up-tag">'+esc(pathLabel(a))+'</span><span> '+(incoming?'来自':'→')+'</span>'+
               '<button class="up-link" data-jump="'+i+'" '+(!target?'disabled':'')+'>'+esc(label)+'</button>'+
               (incoming?'':'<button class="up-end up-link" data-pos="'+i+'">定位时序</button><button data-rel="'+i+'">配置去向</button>')+
-              '</div><p>'+esc(r.text)+'</p></div>';
+              '<button class="up-link" data-quote aria-expanded="false">原文</button></div>'+
+              '<p hidden>'+esc(r.branch)+'　'+esc(r.text)+'</p></div>';
           }).join("")||'<div class="up-row">没有匹配的时序引用。</div>';
         }
         list.onclick=function(e){
           var b=e.target.closest("button");if(!b)return;
+          if(b.hasAttribute('data-quote')){
+            const p=b.closest('.up-row').querySelector('p');
+            p.hidden=!p.hidden;b.setAttribute('aria-expanded',String(!p.hidden));
+            b.textContent=p.hidden?'原文':'收起';return;
+          }
           if(b.dataset.jump!=null){var k=links[b.dataset.jump];jump(incoming?k.from:k.to,incoming?"out":"in");}
           if(b.dataset.pos!=null)focus(links[b.dataset.pos].ref.i);
           if(b.dataset.rel!=null)editor(links[b.dataset.rel]);
@@ -2266,6 +2352,107 @@ main:has(#journey) #side{display:none!important}
 
 
 
+// Presentation only. Neither these abbreviations nor their order determine
+// which transfers exist. Unknown clauses stay readable, including negations.
+function shortGuard(s){
+  return s.replace(/主备操控链路均中断/g,'主备链路中断')
+    .replace('主备操控链路持续中断','主备链路持续中断')
+    .replace('已悬停，随后','悬停后').replace('A6 悬停后','悬停后')
+    .replace('等待确认时 ','待确认时').replace('计划切换前 ','切换前')
+    .replace('计划切换前悬停','切换前悬停').replace(/，?且无须紧急着陆/,'，无需紧急着陆')
+    .replace('悬停等待期间','悬停等待时')
+    .replace('失联前未悬停，主备链路中断','主备链路中断前未悬停')
+    .replace('失联前已人工悬停或自动悬停','失联前已悬停')
+    .replace('失联前尚未悬停','失联前未悬停')
+    .replace('已收到偏出飞行管道告警','收到偏出管道告警')
+    .replace('自动飞行中因环境或自身原因偏出飞行管道','自动飞行偏出管道')
+    .replace('A6 在自动飞行中自行飞出管道','自动飞行偏出管道')
+    .replace('操控员在管道内或越界后按“退出AP”','操控员已按“退出AP”')
+    .replace('下降或悬停时操控员按“退出AP”并接管','下降或悬停时退出AP接管')
+    .replace('操控链路可用且操控员主动退出自动飞行模式','链路可用，操控员退出自动飞行')
+    .replace(/(爬升|进近)时遇障，需要绕行或悬停/,'$1遇障，需绕行或悬停')
+    .replace('已切换至备降计划','已切至备降计划')
+    .replace('等待后已无法飞抵可用的着陆点','等待后无可达着陆点')
+    .replace('接地前满足紧急着陆条件','接地前需紧急着陆')
+    .replace('等待中出现需要紧急着陆的故障','等待中故障，需紧急着陆')
+    .replace('等待期间满足自主紧急着陆条件','等待中需自主紧急着陆')
+    .replace('备降途中满足紧急着陆条件，包括绕行或悬停期间','备降中需紧急着陆')
+    .replace('避让或悬停期间满足紧急着陆条件','避让或悬停时需紧急着陆')
+    .replace('沿原航线避让时，操控员决定备降','原航线避让时决定备降')
+    .replace('操控员具备发令条件并决定就地着陆','可发令，决定就地着陆')
+    .replace('操控员决定从当前悬停位置直接下降且具备发令条件','悬停时可发令，决定原地下降')
+    .replace('持续失联，原路径持续受阻且已满足就地自动着陆条件','持续失联且航路受阻，可就地自动着陆')
+    .replace('持续失联，备降任务仍有效，确认原路径的碰撞风险已消除，原备降点仍可达','持续失联，备降有效、风险已消除且原备降点可达')
+    .replace('丧失两个动力单元、已无可达着陆点或失联且导航位置无效','丧失两个动力单元、无可达落点或失联且导航位置无效')
+    .replace('人工悬停或自动悬停后主备链路中断','悬停后主备链路中断')
+    .replace('其余适用关键事件且未收到着陆请求，核对自主启动条件','其他关键事件，无着陆请求')
+    .replace('无需紧急着陆，操控员决定指点备降且具备发令条件','无需紧急着陆，可发令且决定指点备降')
+    .replace('A6 已悬停，操控员选择就地着陆且具备发令条件','悬停时可发令，选择就地着陆')
+    .replace('发生需要迫降的故障且操控员可以发令','故障需迫降，操控员可发令');
+}
+function legText(e){
+  const stack=e.context.split(' / '),guard=stack.pop()||'';
+  // Read the predicate belonging to this occurrence, not every reference in
+  // the note. Match whole phrases before removing any surrounding context.
+  const before=e.text.slice(0,e.offset),after=e.text.slice(e.offset+e.code.length);
+  const clause=before.split(/[。；！？]/).pop().trim();
+  const left=clause.split(/[，,]/).pop().trim();
+  const right=after.replace(/^《[^》]+》/,'').split(/[。；，,]/)[0].trim();
+  const siblings=e.u.outs.filter(x=>x.i===e.i);
+  const priority=e.text.match(/[，,]([^，,。；]+)优先转\s*(UC-\d+)\b/);
+  const arms=guard.split('或');
+  if(siblings.length===2&&arms.length===2&&priority&&siblings.some(x=>x.code===priority[2])
+      &&arms[1]===priority[1]+'条件成立'&&!arms[0].includes(priority[1])
+      &&siblings[0].code!==priority[2]&&siblings[0].delegation)
+    return e.code===priority[2]?priority[1]+'优先':shortGuard(arms[0])+'，'+priority[1]+'优先';
+  if(left==='已提交的指点备降指令转')return '指点备降指令已提交';
+  if(guard==='适用的放行条件或备降条件未满足'&&left==='推迟起飞时转')return '放行或备降条件不符，推迟起飞';
+  if(guard==='航空器飞出电子围栏'&&left.endsWith('时转'))return '飞出电子围栏，'+left.slice(0,-2);
+  if(guard==='自动飞行中因环境或自身原因偏出飞行管道'&&clause==='需要接管时，操控员可随时按“退出AP”，转')return '偏出管道，按需退出AP';
+  if(guard==='已收到偏出飞行管道告警'&&clause==='需要接管且自动飞行仍接通时按“退出AP”，转')return '偏出管道，需接管且AP仍接通';
+  if(guard==='需要绕行或悬停'&&stack.includes('巡航段按航路点推进')&&stack.includes('障碍物触发探测与避让告警'))return '巡航遇障，需绕行或悬停';
+  if(guard==='操控链路降级'&&stack.includes('巡航段按航路点推进'))return '巡航时操控链路降级';
+  if(guard==='满足紧急着陆条件'&&stack.includes('巡航段按航路点推进'))return '巡航中需紧急着陆';
+  if(guard==='A6 已收到有效请求并完成判断'&&stack.some(x=>x.includes('决定就地着陆')))return '就地着陆请求有效，A6已完成判断';
+  if(guard==='暂停的是备降任务'&&left==='接续'&&clause.startsWith('继续飞往原备降点'))return '恢复原备降任务';
+  if(guard==='A6 已悬停，操控员可以发令并决定就地着陆，当前无须紧急着陆'&&left==='已由操控员确认就地着陆时转')return '悬停中确认就地着陆（非紧急）';
+  if(left==='失联时按'&&guard==='自动选定的目标或切换条件不再有效')return '目标或切换条件失效且失联';
+  if(left==='手动飞行需按'&&right==='飞回管道再指点'&&guard.includes('手动飞行仍在管道外'))return '手动飞行，需先飞回管道';
+  if(left==='有告警时按'&&guard.endsWith('无法确认冲突是否解除'))return '冲突解除未明且有告警';
+  if(left==='链路异常按'&&guard.includes('未选择继续'))return '尚未恢复，链路异常';
+  if(left==='链路异常时转'&&guard==='原任务仍在暂停或已经退出')return '暂停或退出后链路异常';
+  if(left==='已无可达着陆点时自动转'&&guard==='不能按原计划进近')return '进近时无可达落点，自动转入';
+  if(left==='满足紧急着陆条件时转'&&guard.includes('已转入其他处置'))return '暂停或转出后需紧急着陆';
+  if(/^切换条件不/.test(guard)&&/^(?:满足紧急着陆条件时|紧急着陆)优先转$/.test(left))return '切换时紧急着陆优先';
+  if(left==='优先转'&&guard==='已满足紧急着陆条件')return '紧急着陆优先';
+  if(left==='优先转'&&guard==='等待期间满足自主紧急着陆条件')return '等待中自主紧急着陆优先';
+  if(guard==='A6 已悬停，操控员选择就地着陆且具备发令条件'&&clause==='操控员按“一键着陆”并二次确认，转')return '悬停中二次确认就地着陆';
+  if(left==='需要紧急着陆时直接转'&&guard==='仍在管道外')return '管道外需紧急着陆';
+  if(left==='需要自动备降时接续'&&clause.startsWith('双链路中断时按'))return '双链路中断，需自动备降';
+  if(left==='途中决定就地着陆或满足紧急着陆条件时转')return '途中决定就地着陆或需紧急着陆';
+  if(!guard){
+    if(clause==='接地前如须紧急着陆，仍转')return '接地前需紧急着陆';
+    if(left==='转'&&after.includes('加载未成功时'))return '同步并加载新任务';
+    if(left==='后续进近、着陆及停桨加锁接续')return '进近、着陆及停桨加锁';
+    if(clause==='如另有信息安全事件，按')return '另有信息安全事件';
+    if(left==='接续'&&after.includes('寿命预警与剩余寿命'))return '核验寿命预警与剩余寿命';
+  }
+  const condition=left.match(/^(.+?)(?:时|则)(?:立即|自动|直接)?(?:转|转入|按|接续)$/);
+  if(condition){
+    const trigger=shortGuard(condition[1].replace(/^如/,'').replace('等待或改航后已无可达着陆点','等待或改航后无可达着陆点'));
+    return left.endsWith('自动转')?trigger+'，自动转入':trigger;
+  }
+  if(left==='链路降级按')return '链路降级';
+  if(/^.+转$/.test(left)&&!/(直接|优先|立即|仍|自动)转$/.test(left))return shortGuard(left.slice(0,-1));
+  if(left==='转'&&clause.endsWith('，转')){
+    const prefix=clause.slice(0,-2);
+    if(/时$/.test(prefix))return shortGuard(prefix.slice(0,-1));
+    if(/(?:需要|需|仅当|如果|确认|按“)/.test(prefix))return shortGuard(prefix);
+  }
+  if(guard)return shortGuard(guard);
+  return clause.replace(/(?:接续|转入|转)$/,'').trim()||right||'查看接续条件';
+}
+
 // Use individual occurrences and their enclosing fragment. Never build an
 // execution order from numeric UC suffixes, result fields or missing targets.
 function collectPaths(){
@@ -2317,12 +2504,12 @@ function enterJourney(start){
 function mountJourney(st){
   const data=collectPaths(),all=Object.values(data);
   if(!all.length){sel.mode="overview";renderChips();renderMain();if(typeof toast==="function")toast("没有可唯一定位且含时序消息的在用用例",true);return}
-  st.innerHTML="<div id=\"journey\">\n<div class=\"j-bar\">\n<button id=\"toCatalog\">用例总览</button><b>跨用例活动图</b>\n<select aria-label=\"按分组选择起始用例\" id=\"origin\"></select><select aria-label=\"选择转入、转出或其他提及\" id=\"direction\"></select>\n<button id=\"history\">返回上层</button>\n<span class=\"grow\"></span><button class=\"inline\" id=\"about\">范围与依据</button></div>\n<section class=\"diagram\" id=\"diagram\">\n<div class=\"head\"><h1>备降与避让</h1><span class=\"subtitle\">航线飞行中的处置路径</span><div class=\"grow\"></div>\n<div class=\"legend\"><span><i></i>当前路径</span><span><i></i>其他分支</span></div><button id=\"prior\" aria-label=\"上一条\">‹</button><span id=\"page\"></span><button id=\"later\" aria-label=\"下一条\">›</button><button id=\"magnify\" class=\"quiet\">放大活动图</button>\n</div>\n<div id=\"mapwrap\"><svg id=\"map\" viewBox=\"0 0 1310 345\" role=\"group\" aria-label=\"备降与避让活动图\"></svg></div>\n<div id=\"explain\"><span class=\"lens\">当前情形</span><span id=\"insight\"></span><button id=\"source\" class=\"inline\">查看原文 ↗</button></div>\n</section>\n<section class=\"trace\" id=\"trace\">\n<div class=\"tracebar\">\n<div class=\"trail\" id=\"trail\"></div>\n</div>\n<div class=\"seqlabel\"><h2 id=\"seqtitle\"></h2><span id=\"count\"></span><span class=\"grow\"></span>\n<div class=\"actions\">\n<button id=\"continue\" class=\"primary\">播放用例</button>\n<button id=\"zoomseq\" class=\"jd-icon\" title=\"展开时序图\" aria-label=\"展开时序图\"><svg viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5\"/></svg></button>\n<button id=\"jdMore\" class=\"jd-icon\" title=\"更多操作\" aria-label=\"更多操作\" aria-expanded=\"false\" aria-controls=\"jdPanel\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\"><circle cx=\"3\" cy=\"10\" r=\"1.85\"/><circle cx=\"10\" cy=\"10\" r=\"1.85\"/><circle cx=\"17\" cy=\"10\" r=\"1.85\"/></svg></button>\n<div id=\"jdPanel\" hidden>\n<button id=\"detail\">用例详情</button>\n<button id=\"jdFollow\">从此用例继续展开</button>\n<div class=\"jd-sep\"></div>\n<button id=\"reset\">定位当前分支</button>\n<button id=\"first\">回到时序开头</button>\n<select id=\"seek\" aria-label=\"跳到消息或条件\"></select>\n<button id=\"fromHere\" hidden>从本步连播</button>\n</div></div></div>\n<div id=\"spots\"></div><div id=\"sequence\" tabindex=\"0\" aria-label=\"用例完整时序图，可上下滚动，点击消息播放单步动画\"><div id=\"sheet\"><div id=\"frozen\"></div><div id=\"bodyseq\"></div></div></div>\n</section>\n<footer>点击用例展开时序，点击条件核对跳转原文。点击时序箭头可播放该步动画。<span>条件摘编，不表示处置优先级</span></footer>\n\n<dialog id=\"info\"><div class=\"dialogtitle\"><b id=\"infotitle\"></b><button data-close=\"info\" aria-label=\"关闭\">×</button></div><div id=\"infobody\"></div></dialog>\n<dialog id=\"player\"><div class=\"dialogtitle\"><b id=\"ptitle\"></b><button data-close=\"player\" aria-label=\"关闭动画\">×</button></div><div id=\"mount\"></div></dialog>\n</div>";
+  st.innerHTML="<div id=\"journey\">\n<div class=\"j-bar\">\n<button id=\"toCatalog\">用例总览</button>\n<select aria-label=\"选择当前用例\" id=\"origin\"></select>\n<button id=\"history\">返回上层</button>\n<span class=\"grow\"></span><button class=\"inline\" id=\"about\">范围与依据</button></div>\n<section class=\"diagram\" id=\"diagram\">\n<div class=\"head\"><h1></h1><span class=\"subtitle\"></span><div class=\"grow\"></div>\n<div class=\"legend\"><span><i></i>当前路径</span><span><i></i>其他分支</span></div><button id=\"prior\" aria-label=\"上一条\">‹</button><span id=\"page\"></span><button id=\"later\" aria-label=\"下一条\">›</button><button id=\"magnify\" class=\"quiet\">放大活动图</button>\n</div>\n<div id=\"mapwrap\"><svg id=\"map\" viewBox=\"0 0 1310 345\" role=\"group\" aria-label=\"用例活动图\"></svg></div>\n<div id=\"explain\"><span class=\"lens\">当前情形</span><span id=\"insight\"></span><button id=\"source\" class=\"inline\">查看原文 ↗</button></div>\n</section>\n<section class=\"trace\" id=\"trace\">\n<div class=\"tracebar\">\n<div class=\"trail\" id=\"trail\"></div>\n</div>\n<div class=\"seqlabel\"><h2 id=\"seqtitle\"></h2><span id=\"count\"></span><span class=\"grow\"></span>\n<div class=\"actions\">\n<button id=\"continue\" class=\"primary\">播放用例</button>\n<button id=\"zoomseq\" class=\"jd-icon\" title=\"展开时序图\" aria-label=\"展开时序图\"><svg viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5\"/></svg></button>\n<button id=\"jdMore\" class=\"jd-icon\" title=\"更多操作\" aria-label=\"更多操作\" aria-expanded=\"false\" aria-controls=\"jdPanel\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\"><circle cx=\"3\" cy=\"10\" r=\"1.85\"/><circle cx=\"10\" cy=\"10\" r=\"1.85\"/><circle cx=\"17\" cy=\"10\" r=\"1.85\"/></svg></button>\n<div id=\"jdPanel\" hidden>\n<button id=\"detail\">用例详情</button>\n<button id=\"jdFollow\">从此用例继续展开</button>\n<div class=\"jd-sep\"></div>\n<button id=\"reset\">定位当前分支</button>\n<button id=\"first\">回到时序开头</button>\n<select id=\"seek\" aria-label=\"跳到消息或条件\"></select>\n<button id=\"fromHere\" hidden>从本步连播</button>\n</div></div></div>\n<div id=\"spots\"></div><div id=\"sequence\" tabindex=\"0\" aria-label=\"用例完整时序图，可上下滚动，点击消息播放单步动画\"><div id=\"sheet\"><div id=\"frozen\"></div><div id=\"bodyseq\"></div></div></div>\n</section>\n<footer>点击时序消息可播放本步动画。<span>用例按编号排列，位置不代表执行顺序或优先级。</span></footer>\n\n<dialog id=\"info\"><div class=\"dialogtitle\"><b id=\"infotitle\"></b><button data-close=\"info\" aria-label=\"关闭\">×</button></div><div id=\"infobody\"></div></dialog>\n<dialog id=\"player\"><div class=\"dialogtitle\"><b id=\"ptitle\"></b><button data-close=\"player\" aria-label=\"关闭动画\">×</button></div><div id=\"mount\"></div></dialog>\n</div>";
   const host=st.querySelector("#journey"),$=s=>host.querySelector(s), NS="http://www.w3.org/2000/svg";
   const uc=n=>data["UC-"+n];
 
   let stage=0,focus=null;
-  const origin=$("#origin"),direction=$("#direction");
+  const origin=$("#origin");
   for(const d of diagrams){
     const group=document.createElement("optgroup");group.label=d;
     for(const u of all.filter(u=>u.row.diagram===d))group.append(new Option(u.code+"　"+u.name,u.code));
@@ -2333,11 +2520,26 @@ const bar=$('.j-bar'),shelf=document.createElement('section');
 shelf.id='pathShelf';shelf.hidden=true;bar.after(shelf);
 const make=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
 function btn(txt,run,cls=''){const b=make('button',txt,cls);b.type='button';b.onclick=run;return b}
-const entryButton=btn('运行场景',()=>browse('scenes')),pathButton=btn('执行路径',()=>browse('paths'));
+const nav=make('nav','','hub-tabs');
+nav.setAttribute('aria-label','用例视图');
+const views=[
+  ['activity','用例活动图',()=>switchView('activity')],
+  ['path','场景推演',()=>browse('related')],
+  ['refs','引用依据',()=>switchView('refs')]
+];
+for(const [id,name,run] of views){
+  if(id==='path'&&!library)continue;
+  const b=btn(name,run);b.dataset.view=id;nav.append(b);
+}
+origin.after(nav);
 const pathPicker=make('select');pathPicker.id='pathPicker';pathPicker.setAttribute('aria-label','选择执行路径');
 const retry=btn('刷新',()=>reloadLibrary(retry),'inline');
-direction.after(pathPicker);$('#about').before(entryButton,pathButton,retry);
-if(!library)for(const el of [entryButton,pathButton,retry])el.hidden=true;
+if(library)$('#about').before(retry);
+const listButton=btn('路径列表',()=>browse('related'),'inline');
+$('#diagram h1').before(listButton,pathPicker);
+const detail=make('section','','hub-detail'),refs=make('div','','hub-refs');
+detail.setAttribute('aria-label','接续条件与原文');
+$('#mapwrap').after(refs,detail);
 let browsing='',sceneId=sceneMemory?.id,tab=sceneMemory?.tab||'ucs',viewId=sceneMemory?.view,segmentPath=null;
 const catalog=()=>library?.paths||[],related=code=>catalog().filter(r=>r.steps.some(s=>s.uc===code));
 const valid=r=>r&&!r.warnings.length&&r.steps.length&&r.steps.every(s=>!s.issue&&data[s.uc]?.row.id===s.row?.id);
@@ -2345,24 +2547,38 @@ const stateTag=t=>make('span',t,/核|待|变化/.test(t)?'rp-status review':'rp-
 const sceneNow=()=>library.scenes.find(s=>s.id===sceneId)||library.scenes[0];
 function page(section){
  browsing=section;
- shelf.hidden=!section;host.classList.toggle('rp-browse',!!section);
- entryButton.setAttribute('aria-pressed',String(section==='scenes'));
- pathButton.setAttribute('aria-pressed',String(section==='paths'));
- entryButton.textContent=section?'运行场景':sceneMemory?.id?'返回场景':'运行场景';
- entryButton.onclick=()=>browse('scenes');
- $('#diagram').hidden=$('#trace').hidden=!!section;
- for(const el of [origin,direction,bar.querySelector('b'),$('#about')])el.hidden=!!section;
- $('#history').hidden=!!section||!history.length;
- pathPicker.hidden=!!section||mode!=='path';
+ quickTop.hidden=true;legControls();
+ const list=!!section,inPath=mode==='path',inRefs=mode==='refs';
+ shelf.hidden=!list;host.classList.toggle('rp-browse',list);
+ for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.view===(list?'path':mode)));
+ $('#diagram').hidden=$('#trace').hidden=list;
+ $('#history').hidden=list||!history.length;
+ pathPicker.hidden=listButton.hidden=!inPath;
+ $('#diagram h1').hidden=inPath;
+ $('#mapwrap').hidden=$('#magnify').hidden=inRefs;
+ $('footer').hidden=false;
+ $('#explain').hidden=$('.tracebar').hidden=!inPath;
+ $('#spots').hidden=!inPath;
+ for(const el of [$('#prior'),$('#page'),$('#later')])el.hidden=!inPath;
+ refs.hidden=!inRefs;detail.hidden=inPath;$('.legend').hidden=true;
 }
 function browse(which){
  if(!library)return;
  page(which);shelf.replaceChildren();shelf.scrollTop=0;
- const top=make('div','','rp-top');
- top.append(make('h1',which==='scenes'?'运行场景':'执行路径'),make('small',which==='scenes'?library.scenes.length+' 个场景':catalog().length+' 条分析路径'),btn('返回活动图',()=>page('')));
+ const top=make('div','','rp-top'),tabs=make('div','','rp-tabs');
+ const matches=related(current);
+ for(const [key,name,count] of [['related',current+' 相关路径',matches.length],['paths','全部路径',catalog().length],['scenes','运行场景',library.scenes.length]]){
+   const b=btn(name+'  '+count,()=>browse(key));b.dataset.scope=key;b.setAttribute('aria-pressed',String(which===key));tabs.append(b);
+ }
+ top.append(tabs);
+ if(mode==='path')top.append(btn('返回推演',()=>{page('');drawPath(stage)},'inline'));
  shelf.append(top);
  if(library.issues.length)shelf.append(make('div',library.issues.join('　'),'rp-warn'));
- if(which==='paths'){sceneMemory=null;showRows(shelf,catalog(),null);return}
+ if(which!=='scenes'){
+   shelf.append(make('p',which==='related'?'以下路径包含 '+current+'，完整的上下游关系见用例活动图。':'按已编排的步骤查看各条路径。','hub-caption'));
+   showRows(shelf,which==='related'?matches:catalog(),null);return;
+ }
+
  const scene=sceneNow();if(!scene){shelf.append(make('p','当前没有可读取的场景。','rp-empty'));return}
  sceneId=scene.id;
  const layout=make('div','','rp-layout'),side=make('div','','rp-side'),main=make('div','','rp-main');
@@ -2384,7 +2600,7 @@ function browse(which){
  if(tab==='ucs'){
    const cells=make('div','','rp-ucs');main.append(cells);
    for(const x of scene.ucs){
-    const b=btn('',()=>{page('');follow(x.code,'outs')});
+    const b=btn('',()=>follow(x.code));
     b.disabled=!data[x.code]||data[x.code].row.id!==x.id;
     b.append(make('small',x.code),make('span',x.name),make('strong','›'));cells.append(b);
    }
@@ -2427,18 +2643,25 @@ function showRows(container,rows,scene){
  for(const r of rows){
   const title=make('div','','rp-row'),body=make('div');
   title.append(make('small',r.code,'rp-code'),make('b',r.name),stateTag(r.status));
-  if(!valid(r))title.append(stateTag('来源待核'));
-  body.append(title,make('p',r.steps.map(s=>s.uc).join('  →  ')||r.desc),make('small',r.phases.join('、')));
+  const stale=r.steps.some(s=>s.issue==='时序版本已变化');
+  if(!valid(r))title.lastChild.replaceWith(stateTag(stale?'时序已更新，路径待核':'来源待核'));
+  body.append(title,make('p',r.steps.map(s=>[s.uc,s.branch].filter(Boolean).join(' ')).join('  →  ')||r.desc,'hub-route'),make('small',r.phases.join('、')));
   const line=make('div','','rp-line');
-  line.append(body,btn(valid(r)?'查看路径  ›':'查看依据',()=>valid(r)?openPath(r):pathEvidence(r)));
+  line.append(body,btn(valid(r)?'查看路径  ›':stale?'查看步骤  ›':'查看依据',()=>valid(r)?openPath(r,0,r.steps.length-1,0,browsing==='related'):pathEvidence(r)));
   group.append(line);
  }
 }
 function pathEvidence(r,step){
  showInfo(r.code+'　'+r.name,[],[r.status,...r.warnings,r.desc,r.result,r.source].filter(Boolean).join('　'));
  const body=$('#infobody');
+ const changed=[...new Set(r.steps.filter(s=>s.issue==='时序版本已变化').map(s=>s.uc))];
+ if(changed.length){
+   const note=make('p',changed.join('、')+' 的时序已更新。下方保留原路径步骤，待复核后再联动播放。','hub-warning');
+   const details=make('details');details.append(make('summary','情形、预期结果与编制依据'),...body.children);
+   body.append(note,details);
+ }
  for(const s of step?[step]:r.steps){
-  body.append(make('strong',s.stepId+'　'+s.uc+'　'+s.branch),make('p',[s.summary,s.issue,s.review].filter(Boolean).join('　')));
+  body.append(make('strong',s.stepId+'　'+s.uc+'　'+s.branch),make('p',[s.summary,s.issue,s.issue?'':s.review].filter(Boolean).join('　')));
   for(const x of s.items)body.append(make('p',[x.actor,x.kind,x.label].filter(Boolean).join('　·　')));
   if(!s.issue){
     for(const hit of s.marks)body.append(make('blockquote',hit.s.sourceText));
@@ -2450,22 +2673,36 @@ function pathEvidence(r,step){
  }
 }
 
-  function choices(root){
-    const options=[["outs","转出"],["ins","转入"],["refs","其他提及"]].map(([v,k])=>new Option(k+" "+root[v].length,v));
-    const links=related(root.code).filter(valid);
-    if(links.length)options.unshift(new Option('执行路径 '+links.length,'path'));
-    direction.replaceChildren(...options);direction.value=mode;
+  // Group only within one kind and direction. Preserve the original occurrences,
+  // including multiple distinct targets in a single note.
+  function groupLinks(u,kind){
+    const byCode=new Map();
+    for(const e of u[kind]){
+      const peer=kind==='ins'?e.u:e.dest,code=kind==='ins'?e.u.code:e.code;
+      if(!byCode.has(code))byCode.set(code,{kind,code,peer,items:[]});
+      byCode.get(code).items.push(e);
+    }
+    return [...byCode.values()].sort((a,b)=>Number(a.code.slice(3))-Number(b.code.slice(3)));
   }
-  const stamp=JSON.stringify([all.map(u=>[u.row.id,u.name,u.code,u.src,u.refs.map(e=>e.text)]),catalog().map(r=>[r.id,r.hash,r.warnings])]);
+  const stamp=JSON.stringify([all.map(u=>[u.row.id,u.name,u.code,u.src,u.refs.map(e=>[e.field,e.text])]),catalog().map(r=>[r.id,r.hash,r.warnings])]);
   const memo=!journeyStart&&journeyMemo?.stamp===stamp?journeyMemo:null;
-  let current=journeyStart&&data[journeyStart]?journeyStart:memo?.current||catalog().find(valid)?.steps[0].uc||origin.value;
-  let mode=memo?.mode||(journeyStart?'':related(current).some(valid)?'path':''),idx=memo?.idx||0,history=memo?.history||[],marksNow=[];
+  // Choose a useful overview even when no pre-authored path is current.
+  const mainUC=all.map(u=>({u,count:new Set(u.outs.map(e=>e.code)).size}))
+    .sort((a,b)=>b.count-a.count||b.u.outs.length-a.u.outs.length)[0].u;
+  let current=journeyStart&&data[journeyStart]?journeyStart:memo?.current||mainUC.code;
+  let mode=memo?.mode||'activity',history=memo?.history||[],marksNow=[],pick=null,idx=0;
   journeyStart=null;
-  function save(){return {current,mode,idx,stage,point:focus?.i,selected,id:segmentPath?.r.id,lo:segmentPath?.lo,hi:segmentPath?.hi}}
-  function follow(code,dir="",at=0){
-    history.push(save());history=history.slice(-24);
-    current=code;idx=at;mode=dir||(related(code).some(valid)?'path':'');
-    restore();
+  function save(){
+    return {current,mode,idx,stage,kind:pick?.kind,peer:pick?.code,selected,id:segmentPath?.r.id,lo:segmentPath?.lo,hi:segmentPath?.hi};
+  }
+  function follow(code,next='activity') {
+    if(!data[code])return;
+    if(current!==code){history.push(save());history=history.slice(-24)}
+    current=code;switchView(next);
+  }
+  function switchView(next){
+    if($('#diagram').classList.contains('zoom'))toggle('diagram',false);
+    mode=next;pick=null;idx=0;explore();
   }
   function first(u){
     const i=u.model.steps.findIndex(s=>s.kind==="msg");
@@ -2476,88 +2713,97 @@ function pathEvidence(r,step){
   }
   const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
   function controls(){
-    origin.value=current;
-    choices(data[current]);page('');
-    $("#diagram").classList.toggle('rp-path',mode==='path');
-    $("#map").setAttribute('aria-label','用例接续与引用');
+    origin.value=current;page('');
+    $('#diagram').classList.toggle('rp-path',mode==='path');
   }
-  function explore(side){
-    segmentPath=null;
-    map.style.minWidth='';map.style.maxWidth='';
-    $('#source').textContent='查看原文 ↗';
-    $('#prior').setAttribute('aria-label','上一条');$('#later').setAttribute('aria-label','下一条');
-    if($("#diagram").classList.contains("zoom"))toggle("diagram",false);
-    controls();
-    const root=data[current];
-    if(!mode)mode=root.outs.length?"outs":root.ins.length?"ins":"refs";
-    const inbound=mode==="ins",clues=mode==="refs",rows=root[mode],count=rows.length;
-    direction.value=mode;
-    idx=Math.max(0,Math.min(idx,count-1));
-    const start=idx-idx%4,e=rows[idx],src=e?.u||root,target=clues?null:e?.dest;
-    stage=(side??inbound)&&target?1:0;
-    focus=stage?first(target):e?.i!=null?anchor(src,e.i,"接续原文"):first(src);
-    marksNow=[first(src)];
-    if(e?.at!=null&&e.at!==e.i)marksNow.push(anchor(src,e.at,"所在条件"));
-    if(e?.i!=null)marksNow.push(focus.n===src.n?focus:anchor(src,e.i,clues?"提及原文":"接续原文"));
-    if(stage)marksNow=[focus];
-    $("#diagram h1").textContent=clues?"相关提及":"用例接续";
-    $(".subtitle").textContent=clues?"仅供查阅，不作为控制流":"按当前时序原文展开一层";
-    $(".legend").hidden=clues||!count;
-    $(".lens").textContent=clues?"原文线索":"接续依据";
-    $("#page").textContent=count?(idx+1)+" / "+count:"";
-    $("#prior").disabled=!idx;$("#later").disabled=idx>=count-1;
-    $("#prior").hidden=$("#later").hidden=$("#page").hidden=count<2;
-    $("#insight").textContent=e?[(e.context||e.field),cut(e.text,112),!e.dest?"目标未载入或无法唯一定位":""].filter(Boolean).join("　·　"):
-      "本组没有可显示的记录。可切换转入、转出或其他提及，查看不同来源。";
-    $("#source").disabled=!e;
-    $("#source").onclick=()=>{if(e)showInfo("原文依据",[{n:e.u.n,caption:e.field,s:{text:e.text}}],e.context,clues?"此处仅作引用，无自动接续。":(e.delegation?"原文要求按该用例执行指定动作。":"原文含明确的接续用语。")+"目标从首条消息打开，未推断该用例的执行入口。")};
-    map.replaceChildren();markers();
-    const height=96+83*Math.max(1,Math.min(4,count));
-    map.setAttribute("viewBox","0 "+(172-Math.min(345,height)/2)+" 1310 "+Math.min(345,height));
-    const base=inbound?1075:225;
-    const subset=rows.slice(start,start+4);
-    // Symmetric rows. Non-central branches leave from the top/bottom
-    // vertex, with at least 26.5 units of straight line before the elbow.
-    const ys=subset.map((v,j)=>172+(j-(subset.length-1)/2)*83);
-    const here=inbound?1:0;
-    if(subset.length===1&&!clues){
-      path(map,"M365 172H935",true);
-    }else if(subset.length&&!clues){
-      const d=inbound?871:429;
-      path(map,inbound?"M890 172H935":"M365 172H410",true);
-      for(const j of ys.map((_,j)=>j).sort((a,b)=>Number(a===idx-start)-Number(b===idx-start))){
-        const y=ys[j],join=y===172?172:y<172?157:187;
-        const curve=inbound?"M365 "+y+(y===172?"H852":"H871V"+join):"M"+(y===172?448:d)+" "+join+(y===172?"":"V"+y)+"H935";
-        path(map,curve,j===idx-start);
+  function explore(){
+    segmentPath=null;controls();
+    const root=data[current],clues=mode==='refs';
+    const groups=clues?groupLinks(root,'refs'):[];
+    if(clues)$('#diagram h1').textContent='原文引用';
+    $('#diagram').classList.toggle('hub-empty',!clues&&!root.ins.length&&!root.outs.length);
+    if(clues){map.replaceChildren();map.removeAttribute('aria-label')}
+    $('.subtitle').textContent=clues?root.refs.length+' 处提及，未计入用例接续':'选择上游或下游用例，查看接续条件和对应时序';
+    refs.replaceChildren();
+    if(clues){
+      pick=groups.find(g=>g.code===pick?.code)||groups[0]||null;
+      if(!groups.length)refs.append(make('p','当前用例没有其他引用。','hub-caption'));
+      for(const g of groups){
+        const b=btn(g.code+'  '+(g.peer?.name||'未载入或无法定位')+'  ·  '+g.items.length+' 处',()=>selectGroup(g));
+        b.dataset.peer=g.code;refs.append(b);
       }
-      diamond(d,172);
-    }
-    node(base,172,280,root.n,cut(root.name,14),target?here:0,true,"root",()=>explore(here));
-    if(!count)text(map,inbound?435:870,172,"没有可定位的"+(clues?"提及":"接续"),17,colors.wire);
-    for(const [j,r] of subset.entries()){
-      const y=ys[j],on=j+start===idx,v=inbound?r.u:r.dest;
-      const jump=next=>{idx=j+start;explore(next)};
-      if(clues){
-        const g=hot(r.text,"ref"+j,()=>jump(0));
-        rect(g,418,y-32,844,64,10,on?"#edf0ff":"#fff",on?colors.blue:"#c7d2e4",1.25,"outline");
-        text(g,840,y-12,r.field+"　·　"+r.code+"　"+(v?.name||"未载入或不可用"),15,colors.blue,650);
-        text(g,840,y+12,cut(r.text,48),14);
-      }else{
-        const desc=r.context.split(" / ").pop()||r.text;
-        guard(inbound?608:690,y,405,cut(desc,26),on,"cond"+j,()=>jump(0));
-        map.lastChild.querySelector("title").textContent=[r.context,r.text].join("\n");
-        node(inbound?225:1075,y,280,v.n,cut(v.name,14),1-here,on,"next"+j,()=>jump(1-here));
-      }
-    }
-    const trail=$("#trail");trail.replaceChildren();
-    [src,target].filter(Boolean).forEach((v,i)=>{
-      if(i)trail.append("→");
-      const b=document.createElement("button");b.textContent=v.code+" "+v.name;b.setAttribute("aria-pressed",String(i===stage));b.onclick=()=>explore(i);trail.append(b);
-    });
-    $("#seqtitle").textContent=uc(focus.n).code+"  "+uc(focus.n).name+" · 时序图";
-    $("#count").textContent=uc(focus.n).count+" 条消息";
-    showSequence();
+    }else drawHub();
+    showGroup();
   }
+  function selectGroup(g){
+    pick=g;idx=g&&mode==='activity'?-1:0;
+    legControls();
+    if(mode==='activity'){
+      drawHub();viewport.scrollTop=0;
+      if(pick)backHub.focus({preventScroll:true});
+    }
+    showGroup();
+  }
+  function showGroup(){
+    for(const b of refs.children)if(b.dataset.peer)b.setAttribute('aria-pressed',String(b.dataset.peer===pick?.code));
+    detail.hidden=mode!=='refs'||!pick;detail.replaceChildren();
+    if(mode==='activity'&&pick){
+      if(idx<0){
+        const u=pick.items[0].u;
+        focus=first(u);marksNow=[];
+        $('#seqtitle').textContent=u.code+'  '+u.name+' · 时序图';
+        $('#count').textContent=u.count+' 条消息';
+        showSequence(false);
+      }else showOccurrence(false);
+      return;
+    }
+    if(!pick){showOccurrence(false);return}
+    const head=make('div','','hub-head');
+    head.append(make('strong',current+' 提及 '+pick.code),make('span','引用 '+pick.items.length+' 处'));
+    if(pick.peer)head.append(btn('展开 '+pick.code+' '+pick.peer.name+'  →',()=>follow(pick.code),'inline'));
+    detail.append(head);
+    const items=make('div','','hub-choices');
+    if(pick.items.length>1){
+      const labels=pick.items.map(x=>x.field+' · '+cut(x.text.slice(Math.max(0,x.offset-12)),28));
+      pick.items.forEach((x,j)=>{
+        const title=labels.filter(s=>s===labels[j]).length>1?(j+1)+' · '+labels[j]:labels[j];
+        const b=btn(title,()=>{idx=j;showOccurrence(true)});
+        b.title=[x.context,x.text].filter(Boolean).join('\n');items.append(b);
+      });
+      detail.append(items);
+    }
+    detail.append(make('div','','hub-quote'));
+    showOccurrence();
+  }
+  function showOccurrence(move=pick?.items.length===1){
+    const e=pick?.items[idx],root=data[current],src=e?.u||root;
+    if(e&&pick.kind==='refs'){
+      const box=detail.querySelector('.hub-quote');
+      [...detail.querySelectorAll('.hub-choices button')].forEach((b,j)=>b.setAttribute('aria-pressed',String(idx===j)));
+      box.replaceChildren();
+      const quote=make('div');
+      if(e.context)quote.append(make('div',e.context,'hub-guard'));
+      else quote.append(make('div',e.field,'hub-guard'));
+      const tail=e.text.slice(e.offset+e.code.length);
+      const end=e.offset+e.code.length+(tail.match(/^《[^》]+》/)?.[0].length||0);
+      // Keep long field references centered on this particular mention.
+      const before=e.text.slice(0,e.offset),after=e.text.slice(end);
+      const left=before.length>55?'…'+before.slice(-55):before;
+      quote.append(left,make('mark',e.text.slice(e.offset,end)),cut(after,76));
+      box.append(quote,btn('查看原文 ↗',()=>showInfo('引用依据',
+        [{n:src.n,caption:e.field,s:{text:e.text}}],e.context,
+        '这里仅保留原文提及。'),'inline'));
+    }
+    const nonSequence=e&&e.i==null;
+    $('#trace').hidden=$('footer').hidden=!!nonSequence;
+    focus=e?.i!=null?anchor(src,e.i,pick.kind==='refs'?'引用原文':'接续原文'):first(src);
+    marksNow=[];
+    if(nonSequence){++token;selected=null;return}
+    $('#seqtitle').textContent=src.code+'  '+src.name+' · 时序图';
+    $('#count').textContent=src.count+' 条消息';
+    showSequence(move);
+  }
+
   const map=$("#map"),paper=$("#bodyseq"),scroller=$("#sequence");
 const colors={ink:"#203457",blue:"#42469a",wire:"#9aaac4",teal:"#00796e"};
 function el(tag,attrs,g=map){
@@ -2582,25 +2828,205 @@ function hot(label,key,fn){
 function rect(g,x,y,w,h,rx,fill,stroke="none",sw=1.4,cls=""){
   return el("rect",{x,y,width:w,height:h,rx,fill,stroke,"stroke-width":sw,class:cls},g);
 }
-function diamond(x,y,active=true){
-  el("path",{"data-junction":x+","+y,d:"M"+x+" "+(y-15)+"l19 15 -19 15 -19 -15Z",fill:"#f0f1ff",stroke:active?colors.blue:colors.wire,"stroke-width":1.9});
+const backHub=btn('‹ 返回上下游',()=>selectGroup(null),'leg-back');
+const original=btn('查看原文 ↗',()=>{
+  const e=pick?.items[idx];if(!e)return;
+  showInfo('接续原文',[{n:e.u.n,caption:e.field,s:{text:e.text}}],e.context);
+},'inline');
+$('#diagram h1').before(backHub);
+$('#magnify').before(original);
+function legControls(){
+  const open=mode==='activity'&&!!pick;
+  backHub.hidden=!open;
+  original.hidden=!open||idx<0;
+  if(mode==='activity')$('#diagram h1').textContent=open?'接续条件':'上下游关系';
 }
-function node(x,y,w,n,title,idx,isOn,key,action){
-  const active=isOn&&stage===idx,ink=active?"white":colors.ink;
-  const g=hot("打开 UC-"+n+" "+title+" 时序图",key,action);
-  g.setAttribute("aria-pressed",String(active));g.dataset.code=n;
-  if(active)rect(g,x-w/2-4,y-38,w+8,76,19,"#d2d6f6");
-  rect(g,x-w/2,y-34,w,68,15,active?colors.blue:isOn?"#eff1ff":"#fff",isOn?colors.blue:"#a8b7cb",isOn?1.9:1.45,"outline");
-  const tx=text(g,x,y-13,"UC-"+n,13.5,active?"#e6e9ff":isOn?colors.blue:"#536789",700);
-  tx.setAttribute("letter-spacing",".45");
-  text(g,x,y+11,title,17,ink,660);
-  el("path",{d:"M"+(x+w/2-25)+" "+(y-20)+"h10v10m0-10 -10 10",fill:"none",stroke:active?"white":isOn?colors.blue:"#8697b2","stroke-width":1.4,"stroke-linecap":"round"},g);
+function paintLegs(active){
+  for(const node of map.querySelectorAll('[data-leg]')){
+    const lit=Number(node.dataset.leg)===active;
+    if(node.localName==='path')node.setAttribute('visibility',lit?'visible':'hidden');
+    else{
+      node.setAttribute('aria-pressed',String(Number(node.dataset.leg)===idx));
+      node.classList.toggle('leg-lit',lit);
+    }
+  }
 }
-function guard(x,y,w,label,lit,key,fn){
-  const g=hot("定位条件 "+label,key,fn);
-  rect(g,x-w/2,y-14,w,28,6,lit?"#e9edff":"white",lit?"#c2c9ef":"none",1,"outline");
-  text(g,x,y,"["+label+"]",14,lit?"#343985":"#465f80",lit?660:550,"edgeText");
+function drawLegs(W){
+  const {items,peer}=pick,source=items[0].u,target=items[0].dest;
+  const n=items.length,cx=W/2,narrow=W<660,stacked=n>1&&W<n*167+30;
+  const fs=narrow?14:15,gap=32,nodeH=56,nodeW=Math.min(286,W-32);
+  const contentWidth=stacked?Math.min(W-100,460):Math.min(n===1?332:266,(W-24)/n-20);
+  const mid=Math.min((W-24)/n,326);
+  const ctx=document.createElement('canvas').getContext('2d');
+  ctx.font='600 '+fs+'px "Microsoft YaHei",sans-serif';
+  function lines(s){
+    const limit=contentWidth-28;
+    if(ctx.measureText(s).width<=limit)return [s];
+    // Prefer a clause boundary so that words such as 紧急着陆 stay intact.
+    const splits=[...s.matchAll(/[，。、]|(?=且|或|需)/gu)].map(m=>m.index+m[0].length)
+      .map(i=>[s.slice(0,i),s.slice(i)])
+      .filter(pair=>pair.every(row=>row.length>=3&&ctx.measureText(row).width<=limit))
+      .sort((a,b)=>Math.abs(a[0].length-a[1].length)-Math.abs(b[0].length-b[1].length));
+    if(splits.length)return splits[0];
+    const tokens=s.match(/紧急着陆|自动着陆|主备链路|着陆点|备降点|“[^”]{1,8}”|UC-\d+|[A-Za-z0-9-]+|./gu)||[];
+    const rows=[];
+    let line='';
+    for(const t of tokens){
+      if(line&&ctx.measureText(line+t).width>limit&&!/^[，。、；”）\]]$/.test(t)){
+        rows.push(line);line='';
+      }
+      line+=t;
+    }
+    if(line)rows.push(line.trim());
+    return rows;
+  }
+  const labels=items.map(legText);
+  const legs=items.map((e,j)=>{
+    // Keep separate occurrences distinct even when their short labels match.
+    const label=labels[j],same=labels.filter(s=>s===label).length>1;
+    const phase=e.context.split(' / ').at(-2);
+    const title=same?(phase&&labels.every((s,k)=>j===k||s!==label||items[k].context.split(' / ').at(-2)!==phase)
+      ?shortGuard(phase)+' · '+label:label+' · '+(labels.slice(0,j).filter(s=>s===label).length+1)):label;
+    const rows=lines('['+title+']');
+    return {e,j,rows,h:22*rows.length,x:stacked?cx:cx+(j-(n-1)/2)*mid};
+  });
+  const y1=12+nodeH,y2=y1+gap,span=Math.max(...legs.map(l=>l.h))+22;
+  let bottom=y2;
+  for(const l of legs){
+    l.y=stacked?bottom:y2;l.height=stacked?l.h+22:span;
+    bottom=l.y+l.height+(stacked&&l.j<n-1?10:0);
+  }
+  const end=bottom+gap;
+  map.setAttribute('viewBox','0 0 '+W+' '+(end+nodeH+12));
+  map.setAttribute('aria-label',source.code+' '+source.name+' 到 '+target.code+' '+target.name+' 的接续条件');
+  $('.subtitle').textContent='点击条件查看 '+source.code+' 时序原文';
+  function endNode(u,y){
+    const current=u===data[origin.value],toPeer=u===peer;
+    const label=u.code+' '+u.name;
+    const g=hot((toPeer?'展开用例 ':'返回上下游 ')+label,'leg-'+u.code,()=>toPeer?follow(u.code):selectGroup(null));
+    rect(g,cx-nodeW/2,y,nodeW,nodeH,10,current?colors.blue:'#eff3ff',colors.blue,1.7,'outline');
+    text(g,cx,y+16,u.code,13,current?'#e7ebff':colors.blue,650);
+    text(g,cx,y+37,u.name,16,current?'white':colors.ink,700);
+    if(toPeer)text(g,cx+nodeW/2-17,y+14,'↗',16,colors.blue,600);
+  }
+  endNode(source,12);
+  const paths=[];
+  for(const l of legs){
+    const x=l.x,y=l.y;
+    const left=cx-contentWidth/2,right=cx+contentWidth/2,cy=y+l.height/2;
+    const a=stacked?'M'+cx+' '+y1+'v15H'+(left-26)+'V'+cy+'H'+left:
+      'M'+cx+' '+y1+'v15H'+x+'V'+y;
+    const b=stacked?'M'+right+' '+cy+'h26V'+(end-15)+'H'+cx+'V'+end:
+      'M'+x+' '+(y+l.height)+'V'+(end-15)+'H'+cx+'V'+end;
+    paths.push([a,b]);
+    path(map,a,false,false);path(map,b,false);
+  }
+  for(const {j} of legs){
+    const [a,b]=paths[j];
+    path(map,a,true,false).dataset.leg=j;
+    path(map,b,true).dataset.leg=j;
+  }
+  for(const {e,j,x,y,height,rows} of legs){
+    const g=hot([e.context,e.text,'查看时序'].filter(Boolean).join('\n'),'leg'+j,()=>{
+      idx=j;paintLegs(j);legControls();
+      if($('#diagram').classList.contains('zoom'))toggle('diagram',false);
+      showOccurrence(true);
+    });
+    g.dataset.leg=j;g.classList.add('leg-choice');
+    const w=contentWidth;
+    rect(g,x-w/2,y,w,height,9,'white','#cbd5e9',1.25,'outline');
+    g.onmouseenter=g.onfocus=()=>paintLegs(j);
+    g.onmouseleave=g.onblur=()=>paintLegs(idx);
+    const top=y+(height-(rows.length-1)*22)/2;
+    rows.forEach((s,i)=>text(g,x,top+22*i,s,fs,colors.blue,620));
+  }
+  endNode(target,end);
+  paintLegs(idx);
 }
+
+
+function drawHub(){
+  const wrap=$('#mapwrap'),root=data[current];
+  const input=groupLinks(root,'ins'),output=groupLinks(root,'outs');
+  const width=Math.round(wrap.clientWidth);
+  if(!width)return;
+  const W=Math.max(320,Math.min(width,$('#diagram').classList.contains('zoom')?1880:1530));
+  const compact=W<680,gutter=compact?57:88,space=W-gutter-18,cx=gutter+space/2;
+  const cols=Math.max(1,Math.floor((space+12)/(compact?121:134)));
+  const dense=!$('#diagram').classList.contains('zoom');
+  const cardH=compact?72:dense?58:66,gap=dense?26:38,step=cardH+gap,midH=dense?58:70;
+  const rows=list=>Math.ceil(list.length/cols);
+  const cy=(dense?10:18)+rows(input)*step+midH/2;
+  const H=cy+midH/2+rows(output)*step+(dense?10:18);
+  lastWidth=width;map.replaceChildren();markers();
+  map.style.minWidth='0';map.style.maxWidth=W+'px';
+  if(pick){drawLegs(W);return}
+  map.setAttribute('viewBox','0 0 '+W+' '+H);
+  map.setAttribute('aria-label',root.code+' '+root.name+'，上游 '+input.length+' 个用例，下游 '+output.length+' 个用例');
+  const cards=[];
+  function rowLabel(y,label,count){
+    const x=(gutter-10)/2;
+    text(map,x,y-(count?9:0),label,compact?12:14,'#536886',620);
+    if(count)text(map,x,y+11,count+' 个',12,'#667b96',540);
+  }
+  function card(x,y,w,u,group){
+    const main=!group,h=main?midH:cardH,up=group?.kind==='ins';
+    const key=main?'root':group.kind+'-'+u.code;
+    const hint=main?'':'，查看接续条件';
+    const g=hot(u.code+' '+u.name+hint,key,()=>selectGroup(group));
+    if(group){g.dataset.kind=group.kind;g.dataset.peer=u.code}
+    rect(g,x-w/2,y-h/2,w,h,main?12:10,main?colors.blue:'#fff',main?colors.blue:up?'#98c6c0':'#b9c6e0',1.45,'outline');
+    if(group){
+      const n=el('g',{transform:'translate('+(x+w/2-22)+' '+(y-h/2+9)+')',stroke:up?colors.teal:colors.blue,'stroke-width':1.5,'stroke-linecap':'round',fill:'none',opacity:'.72'},g);
+      el('path',{d:group.items.length>1?'M6 1V5M1 10V5H11V10M6 5V10':'M3 2H10V9M10 2L2 10'},n);
+    }
+    const fs=main?17:compact?13:w<165?14:15;
+    const chars=Array.from(u.name),cap=Math.floor((w-14)/fs);
+    const split=chars.length>cap?Math.ceil(chars.length/2):0;
+    text(g,x,y-(split?20:12),u.code,compact?11.5:13,main?'#e4e6ff':up?colors.teal:colors.blue,620);
+    const lines=split?[chars.slice(0,split),chars.slice(split)]:[chars];
+    lines.forEach((line,j)=>{
+      const t=text(g,x,y+(split?-1+j*18:11),line.join(''),fs,main?'white':colors.ink,690);
+      if(t.getComputedTextLength()>w-12){t.setAttribute('textLength',w-12);t.setAttribute('lengthAdjust','spacingAndGlyphs')}
+    });
+  }
+  function branch(list,dir){
+    if(!list.length)return;
+    const n=rows(list),inbound=dir<0,neck=cy+dir*midH/2;
+    const perRow=Math.ceil(list.length/n),pitch=Math.min(252,(space+12)/perRow),w=pitch-12;
+    const lane=gutter-9;
+    // Each row has its own bus and an outer spine for wrapped rows.
+    // The source and destination share the same anchor coordinates for both line styles.
+    for(let r=0;r<n;r++){
+      const start=(inbound?n-1-r:r)*perRow,group=list.slice(start,start+perRow);
+      const bus=neck+dir*(r*step+gap/2),near=bus+dir*gap/2;
+      const coords=group.map((_,i)=>cx+(i-(group.length-1)/2)*pitch);
+      const left=n>1?lane:coords[0],right=coords.at(-1);
+      if(right>left)path(map,'M'+left+' '+bus+'H'+right,false,false);
+      if(!r)path(map,inbound?'M'+cx+' '+bus+'V'+neck:'M'+cx+' '+neck+'V'+bus,false,inbound);
+      else path(map,'M'+lane+' '+(bus-dir*step)+'V'+bus,false,false);
+      group.forEach((group,i)=>{
+        const x=coords[i],y=near+dir*cardH/2;
+        path(map,inbound?'M'+x+' '+near+'V'+bus:'M'+x+' '+bus+'V'+near,false,!inbound);
+        cards.push(()=>card(x,y,w,group.peer,group));
+      });
+    }
+    rowLabel(neck+dir*(gap+cardH/2+(n-1)*step/2),inbound?'上游':'下游',list.length);
+  }
+  branch(input,-1);branch(output,1);
+  rowLabel(cy,'当前');
+  for(const draw of cards)draw();
+  card(cx,cy,Math.min(space,258),root,null);
+  const empty=!input.length&&!output.length;
+  $('.subtitle').textContent=empty?'未找到明确接续，可直接查看下方时序图':!input.length?'仅有下游接续，选择用例查看条件':!output.length?'仅有上游接续，选择用例查看条件':'点选上游或下游用例，展开对应的跳转分支';
+}
+let lastWidth=0;
+const hubObserver=new ResizeObserver(()=>{
+  const width=$('#mapwrap').clientWidth;
+  if(!host.isConnected||mode!=='activity'||!width||lastWidth===width)return;
+  drawHub();
+});
+hubObserver.observe($('#mapwrap'));
 
 function markers(){
   const defs=el("defs",{});
@@ -2612,6 +3038,7 @@ function markers(){
 function openPath(r,lo=0,hi=r.steps.length-1,at=lo,preserveRoot=false){
  const isolated=lo===hi&&!r.steps[lo]?.issue&&data[r.steps[lo]?.uc]?.row.id===r.steps[lo]?.row?.id&&r.steps[lo]?.marks.length;
  if((!valid(r)&&!isolated)||!r.steps[lo]||!r.steps[hi])return pathEvidence(r);
+ pick=null;idx=0;
  if(!preserveRoot)current=r.steps[lo].uc;
  segmentPath={r,lo,hi};mode='path';page('');
  drawPath(Math.min(hi,Math.max(at,lo)));
@@ -2691,7 +3118,119 @@ const playPoint=btn('',()=>{
 });
 playPoint.id='playPoint';$('#continue').before(playPoint);
 function breakKey(u){return [u.row.id,pathScope()].join(':')}
-function focusIndex(i){
+// The sequence and the activity diagram share one vertical scroll surface.
+// The expanded sequence has its own scroll surface, with the same SVG coordinates.
+const viewport=host.closest('.uc-stage'),trace=$('#trace'),label=$('.seqlabel');
+const flowMode=()=>!trace.classList.contains('zoom');
+const toolbarTop=()=>viewport.getBoundingClientRect().top;
+let resumeAt=0,pendingRead=0,zoomStart=0,oldTop=0,zoomRow=0;
+function goTop(){
+  resumeAt=viewport.scrollTop;
+  viewport.scrollTop=0;
+  origin.focus({preventScroll:true});
+  scheduleRead();
+}
+const flowBack=btn('阅读时序 ↓',()=>{
+  if(flowBack.classList.contains('to-top')){goTop();return}
+  const start=viewport.scrollTop+label.getBoundingClientRect().top-toolbarTop();
+  viewport.scrollTop=Math.max(start,resumeAt);
+  scheduleRead();
+},'read-jump');
+// A second target by the scrollbar only appears in unused sheet margins.
+const quickTop=btn('',goTop,'read-top');
+quickTop.hidden=true;
+quickTop.innerHTML='<svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12M4.5 11.5 10 6l5.5 5.5M10 6v11"/></svg>';
+host.append(quickTop);
+const activeContext=make('span','','read-context');
+const track=make('input','','read-track');
+track.type='range';track.min=1;track.setAttribute('aria-label','按消息步号定位');
+label.prepend(flowBack);$('#count').before(activeContext);$('#count').after(track);
+let readPoints=[];
+function syncRead(){
+  if(!host.isConnected||trace.hidden||!focus||!paper.firstChild){quickTop.hidden=true;return}
+  const top=toolbarTop(),rect=label.getBoundingClientRect(),area=viewport.getBoundingClientRect();
+  const h=Math.ceil(rect.height),docked=rect.top<=top+2;
+  const action=mode==='refs'?'返回引用':mode==='path'?'返回路径':'返回活动图';
+  const back=docked||viewport.scrollTop>Math.min(120,area.height*.2);
+  const caption=back?'↑ '+action:resumeAt?'继续阅读 ↓':'阅读时序 ↓';
+  if(flowBack.textContent!==caption)flowBack.textContent=caption;
+  flowBack.classList.toggle('to-top',back);
+  flowBack.hidden=!back&&trace.getBoundingClientRect().bottom<=area.bottom+1;
+  const side=trace.getBoundingClientRect().right-$('#sheet').getBoundingClientRect().right;
+  quickTop.hidden=!back||!flowMode()||side<72||!!$('.zoom')||viewport.scrollTop<area.height;
+  if(!quickTop.hidden){
+    quickTop.title=action;quickTop.setAttribute('aria-label',action);
+    quickTop.style.left=Math.round(trace.getBoundingClientRect().right-55)+'px';
+    quickTop.style.top=Math.round(Math.min(innerHeight,area.bottom)-65)+'px';
+  }
+  if(trace.style.getPropertyValue('--dock-h')!==h+'px')trace.style.setProperty('--dock-h',h+'px');
+  const src=uc(focus.n),svg=paper.querySelector('svg');
+  if(!svg||!readPoints.length)return;
+  const viewBox=svg.viewBox.baseVal,frame=scroller.getBoundingClientRect();
+  if(flowMode()&&src.count<12){
+    const available=area.bottom-frame.top-viewport.scrollTop-9;
+    const fit=Math.floor(available*viewBox.width/viewBox.height);
+    const w=fit>=Math.min(.9*viewBox.width,frame.width*.91)?fit+'px':'100%';
+    if(trace.style.getPropertyValue('--reading-short')!==w)trace.style.setProperty('--reading-short',w);
+  }
+  if(track.hidden)return;
+  const bounds=svg.getBoundingClientRect();
+  if(!bounds.height)return;
+  const sy=viewBox.height/bounds.height;
+  const y=($('#frozen svg').getBoundingClientRect().bottom-bounds.top)*sy;
+  const bottom=(Math.min(flowMode()?area.bottom:innerHeight,frame.bottom)-bounds.top)*sy;
+  let lo=0,hi=readPoints.length-1;
+  while(lo<hi){
+    const m=(lo+hi)>>1;
+    if(readPoints[m].bottom<=y)lo=m+1;else hi=m;
+  }
+  if(!track.matches(':active')&&document.activeElement!==track)track.value=lo+1;
+  let last=lo;
+  while(last+1<readPoints.length&&readPoints[last+1].top<bottom)last++;
+  const visible=readPoints[lo].top<bottom&&readPoints[lo].bottom>y;
+  const text=visible?'可见 '+(lo+1)+(last>lo?'–'+(last+1):'')+' / '+src.count+' 步':src.count+' 条消息';
+  if($('#count').textContent!==text)$('#count').textContent=text;
+}
+track.oninput=()=>{
+  const i=uc(focus.n).model.steps.findIndex(s=>s.kind==='msg'&&s.num===Number(track.value));
+  if(i>=0)focusIndex(i);
+};
+function scheduleRead(){
+  if(pendingRead)return;
+  pendingRead=requestAnimationFrame(()=>{pendingRead=0;syncRead()});
+}
+viewport.addEventListener('scroll',scheduleRead,{passive:true});
+scroller.addEventListener('scroll',scheduleRead,{passive:true});
+const readObserver=new ResizeObserver(scheduleRead);
+readObserver.observe(label);readObserver.observe(viewport);readObserver.observe(trace);
+function readPosition(target,move){
+  if(!move){viewport.scrollTop=0;scheduleRead();return}
+  const header=label.offsetHeight,head=$('#frozen svg').getBoundingClientRect().height;
+  const pos=target.getBoundingClientRect(),top=toolbarTop();
+  const line=viewport.scrollTop+pos.top-top;
+  const before=Math.max(30,(viewport.clientHeight-header-head-pos.height)*.34);
+  const start=viewport.scrollTop+scroller.getBoundingClientRect().top-top-header;
+  viewport.scrollTop=Math.max(0,start,line-header-head-before);
+  scheduleRead();
+}
+function positionBeforeZoom(full){
+  const ref=paper.getBoundingClientRect();
+  if(full)oldTop=viewport.scrollTop;
+  zoomRow=($('#frozen svg').getBoundingClientRect().bottom-ref.top)/Math.max(1,ref.height);
+  return !full&&Math.abs(scroller.scrollTop-zoomStart)>2;
+}
+function positionAfterZoom(full,moved){
+  const rect=paper.getBoundingClientRect(),offset=zoomRow*rect.height-$('#frozen svg').getBoundingClientRect().height;
+  if(full){
+    scroller.scrollTop=offset;zoomStart=scroller.scrollTop;
+  }else if(moved){
+    viewport.scrollTop+=rect.top+offset-toolbarTop()-label.offsetHeight;
+  }else viewport.scrollTop=oldTop;
+  scheduleRead();
+}
+
+
+function focusIndex(i,move=true){
   const item=uc(focus.n).model.steps[i];
   const elmt=paper.querySelector(item.kind==="msg"?'[data-msg="'+item.num+'"]':'[data-uc-point="'+i+'"]');
   if(!elmt)return;
@@ -2705,7 +3244,7 @@ function focusIndex(i){
   }
   const a=elmt.getBoundingClientRect(),bounds=scroller.getBoundingClientRect(),frozen=$("#frozen svg").getBoundingClientRect().height;
   const pad=22;
-  scroller.scrollTop+=a.top-bounds.top-frozen-pad;
+  if(flowMode())readPosition(elmt,move);else scroller.scrollTop+=a.top-bounds.top-frozen-pad;
   scroller.scrollLeft+=a.width>bounds.width-30?a.left-bounds.left-16:a.left+a.width/2-bounds.left-bounds.width/2;
   $("#seek").value=String(i);
   host.querySelectorAll("#spots button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.step===String(i))));
@@ -2741,12 +3280,22 @@ function freezeHeads(svg){
     cap.append(c);
   }
 }
-function showSequence(){
+function showSequence(move=true){
+  resumeAt=0;
+  const edge=pick?.items[idx];
+  activeContext.textContent=pick&&pick.kind!=='refs'?'→ '+pick.items[0].code+' '+pick.items[0].dest.name:'';
+  activeContext.title=edge?.text||'';
   const u=uc(focus.n),id=++token;
   if(paper.dataset.uc!==u.code){
     paper.dataset.uc=u.code;
     SeqView.render(paper,u.src,index=>play(u,index));
     const svg=paper.querySelector("svg");freezeHeads(svg);
+    readPoints=Array.from(svg.querySelectorAll('[data-msg]'),node=>{
+      const top=node.y.baseVal.value;
+      return {top,bottom:top+node.height.baseVal.value};
+    });
+    track.hidden=u.count<8;track.max=u.count;
+    trace.style.removeProperty('--reading-short');
     if(svg.querySelectorAll("[data-msg]").length!==u.count)throw Error("消息未对齐");
     const picker=$("#seek");picker.replaceChildren(new Option("定位步骤…",""));
     u.model.steps.forEach((s,i)=>{
@@ -2770,15 +3319,17 @@ function showSequence(){
   }
   $("#reset").onclick=()=>focusIndex(focus.i);
   $("#first").onclick=()=>{
+    if(flowMode())viewport.scrollTop+=scroller.getBoundingClientRect().top-toolbarTop()-label.offsetHeight;
     ++token;scroller.scrollTop=0;scroller.scrollLeft=0;selected=null;updatePlay();
     $("#seek").value="";paper.querySelector(".chosen")?.classList.remove("chosen");paper.querySelector(".halo")?.remove();
     spots.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));
   };
-  requestAnimationFrame(()=>{if(id===token&&host.isConnected)focusIndex(focus.i)});
+  requestAnimationFrame(()=>{if(id===token&&host.isConnected&&!trace.hidden)focusIndex(focus.i,move)});
 }
 function toggle(id,force){
   const section=$("#"+id),b=$(id==="diagram"?"#magnify":"#zoomseq");
   const full=force===undefined?!section.classList.contains("zoom"):force;
+  const moved=id==="trace"&&positionBeforeZoom(full);
   section.classList.toggle("zoom",full);
   const title=full?"返回双图":id==="diagram"?"放大活动图":"展开时序图";
   if(id==="diagram")b.textContent=title;
@@ -2787,7 +3338,7 @@ function toggle(id,force){
     b.querySelector("path").setAttribute("d",full?"M3 8h5V3M12 3v5h5M3 12h5v5M12 17v-5h5":"M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5");
   }
   b.setAttribute("aria-pressed",String(full));
-  if(id==="trace"&&selected!=null)focusIndex(selected);
+  if(id==="trace")positionAfterZoom(full,moved);
 }
 
 function showInfo(title,pins,intro="",extra=""){
@@ -2856,35 +3407,46 @@ $("#player").oncancel=e=>{e.preventDefault();UcPlay.finish()};
 $("#player [data-close]").onclick=()=>UcPlay.finish();
 $("#info [data-close]").onclick=()=>$("#info").close();
 $("#info").onclose=()=>{if(refreshNeeded)reloadPaths()};
-$("#about").onclick=()=>showInfo("路径如何生成",[],
- "执行路径按 A12 逐步展示，待核步骤可查看依据，不自动跨用例播放。播放用例会打开完整时序。转入和转出按 A04 原文查找明确接续。同一目标在不同条件下分别保留。选择条件核对来源，选择目标查看完整时序。目标默认从首条消息打开。",
- "仅提及、结果字段里的引用、目标缺失或无法唯一识别时，归入其他提及。同一用例有可以核对的连续路径时，可在该用例下查看。接续点只用于定位，不表示已执行或专业裁决。");
+$("#about").onclick=()=>showInfo("怎样读这张图",[],
+ "用例活动图按 A04 时序中的明确接续归组。上游指向当前用例，当前用例指向下游。点选相邻用例展开接续分支。各分支可能发生在不同阶段，按原文先后排列。选择分支定位时序，选中另一端可展开该用例。下方时序定位在写明接续的用例。",
+ "场景推演按 A12 已编路径展示，可从运行场景查看 A02 关联。引用依据单独收录其他提及，包括结果字段和暂时无法定位的目标。");
 $("#magnify").onclick=()=>toggle("diagram");$("#zoomseq").onclick=()=>toggle("trace");
 $("#seek").onchange=e=>{if(e.target.value!=="")focusIndex(+e.target.value)};
 $("#detail").onclick=()=>showUC(uc(focus.n).row);
 $("#toCatalog").onclick=()=>{sel.mode="overview";renderChips();renderList(document.getElementById("ucSearch").value);renderMain()};
-origin.onchange=()=>follow(origin.value);
-direction.onchange=()=>{mode=direction.value;idx=0;restore()};
-$("#prior").onclick=()=>{if(mode==='path')drawPath(stage-1);else{idx--;explore(0)}};
-$("#later").onclick=()=>{if(mode==='path')drawPath(stage+1);else{idx++;explore(0)}};
+origin.onchange=()=>{
+  const target=origin.value,scope=browsing||mode;
+  follow(target,scope==='refs'?'refs':'activity');
+  if(!['refs','activity'].includes(scope)&&library)browse('related');
+};
+$("#prior").onclick=()=>{if(mode==='path')drawPath(stage-1)};
+$("#later").onclick=()=>{if(mode==='path')drawPath(stage+1)};
 function restore(saved){
- if(saved){current=saved.current;mode=saved.mode;idx=saved.idx}
+ if(!saved){switchView('activity');return}
+ current=saved.current;mode=saved.mode;
  if(mode==='path'){
-   const options=related(current).filter(valid);
-   const r=saved?.id?options.find(x=>x.id===saved.id):options.find(x=>x.steps.length>1&&x.steps[0].uc===current)||options[0];
-   if(r)openPath(r,saved?.lo??0,saved?.hi??r.steps.length-1,saved?.stage??Math.max(0,r.steps.findIndex(x=>x.uc===current)),true);
-   else {mode='';explore()}
- }else explore(saved?.stage);
- if(saved?.selected!=null)requestAnimationFrame(()=>{if(host.isConnected&&uc(focus.n)?.model.steps[saved.selected])focusIndex(saved.selected)});
+   const r=related(current).find(x=>x.id===saved.id&&valid(x));
+   if(!r){switchView('activity');return}
+   openPath(r,saved.lo,saved.hi,saved.stage,true);
+ }else{
+   pick=saved.kind?groupLinks(data[current],saved.kind).find(g=>g.code===saved.peer):null;
+   idx=pick?.items[saved.idx]?saved.idx:mode==="activity"&&pick?-1:0;
+   explore();
+ }
+ const ticket=token;
+ if(saved.selected!=null&&!(pick&&idx<0))requestAnimationFrame(()=>{if(ticket===token&&host.isConnected&&uc(focus.n)?.model.steps[saved.selected])focusIndex(saved.selected,mode!=="activity"||!pick)});
 }
+
 $("#history").onclick=()=>restore(history.pop());
 function escape(e){
  if(e.key!=="Escape"||$("dialog[open]"))return;
  if(!menu.hidden){setMenu(false);more.focus();return}
- const z=$(".zoom");if(z)toggle(z.id,false);
+ const z=$(".zoom");if(z)toggle(z.id,false);else if(mode==="activity"&&pick&&!browsing)selectGroup(null);
 }
 document.addEventListener("keydown",escape);
 disposeJourney=()=>{
+  hubObserver.disconnect();readObserver.disconnect();cancelAnimationFrame(pendingRead);
+  viewport.removeEventListener('scroll',scheduleRead);scroller.removeEventListener('scroll',scheduleRead);
   ++token;document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",dismiss,true);
   if($("#player").open)UcPlay.finish();
   journeyMemo={...save(),stamp,history};if(browsing)initialShelf=browsing;

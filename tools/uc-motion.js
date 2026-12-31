@@ -2483,21 +2483,21 @@ function holdControl(parent,state){
  check.onchange=()=>{state.hold=check.checked};
  parent.append(box);
 }
-const lowerThirds=new WeakMap();
+const sceneCues=new WeakMap();
 function present(svg,m,p){
  // Keep the reading position fixed across steps, outside the SVG artwork.
  // Time, badge, and text always reference the same parsed message.
- let ui=lowerThirds.get(svg);
+ let ui=sceneCues.get(svg);
  if(!ui){
   style();
   const box=document.createElement('div');
   box.className='um-cue';
   box.innerHTML='<div class="um-copy" role="status" aria-atomic="true"><b class="um-number"></b><div class="um-line"><div class="um-speakers"><div class="um-who"><span></span><i aria-hidden="true"></i><span></span></div><strong class="um-status"></strong><span class="um-beat"></span></div><div class="um-say"></div></div></div><div class="um-meter"><i></i></div>';
-  svg.after(box);
+  svg.before(box);
   const [src,dst]=box.querySelectorAll('.um-who span');
   ui={box,src,dst,arrow:box.querySelector('.um-who i'),num:box.querySelector('.um-number'),title:box.querySelector('.um-say'),bar:box.querySelector('.um-meter i')};
   ui.status=box.querySelector('.um-status');
-  lowerThirds.set(svg,ui);
+  sceneCues.set(svg,ui);
  }
  if(ui.m!==m){
   ui.m=m;ui.box.dataset.message=m.num;
@@ -3716,7 +3716,7 @@ function render(svg,m,p,mini=false){
  if(!ref||ref.exited!==exited||ref.m!==m||ref.mini!==mini||ref.side!==trip?.side||ref.returned!==trip?.returned||!svg.firstChild){
   let id='ucm'+(++serial)+'_';
   svg.setAttribute('viewBox','0 0 1080 '+m.world.height);
-  svg.setAttribute('preserveAspectRatio','xMidYMid meet');
+  svg.setAttribute('preserveAspectRatio',mini?'xMidYMid meet':'xMidYMin meet');
   svg.dataset.mapping=m.binding?.state||'unbound';
   svg.dataset.task=m.after?.task||'';
   svg.dataset.phase=m.phase;svg.dataset.msg=m.num;svg.dataset.from=m.fromId;svg.dataset.to=m.toId;svg.setAttribute('role','img');svg.setAttribute('aria-label',m.tag+' '+m.title+' '+m.actors);
@@ -3949,7 +3949,7 @@ function branchStory(state,effect){
  return {title,body,follow,action:notes&&action!==foot?action:foot,feedback:action};
 }
 function impactNotice(svg,state){
- const ui=lowerThirds.get(svg),n=navigation.get(state.steps);
+ const ui=sceneCues.get(svg),n=navigation.get(state.steps);
  if(!ui||!n)return;
  const result=n.effect;
  if(ui.effect===result)return;
@@ -4241,12 +4241,14 @@ function style(){
 .um-status:empty{display:none}
 .um-line{flex:1}
 .ucp.anim-only .um-copy{padding:9px 20px 12px}
-.ucp.anim-only .um-cue{width:min(1060px,95%);margin:2px auto 6px}
+.ucp.anim-only .um-cue{width:min(1060px,95%);margin:5px auto 2px}
 .ucp.anim-only .um-say{font-size:clamp(16px,2.1cqw,25px)}
 .ucp.anim-only .um-view{position:relative}
 @container ucview (min-width:1000px){
  @media (min-aspect-ratio: 7/5) {
    .ucp.anim-only .um-view .um-info{position:absolute;left:5px;top:8px;z-index:1;width:20%;max-height:68%;padding:10px 12px}
+   /* Leave both side rails free for branch selection and playback commands. */
+   .ucp.anim-only .um-view .um-cue{width:min(1060px,calc(60% - 16px));margin:12px auto 0}
    .ucp.anim-only .um-view .um-guard{margin-top:12px}
    .ucp.anim-only .um-view .um-buttons{position:absolute;top:9px;right:6px;max-width:20%}
    .ucp.anim-only .um-view .um-hold{margin:6px 3px}
@@ -4291,6 +4293,7 @@ function style(){
  .um-hold,.um-h .um-index,#stage #pos{font-size:12px}
  .um-copy{gap:10px;padding:8px 12px 11px}
  .um-cue{margin:4px 7px;border-radius:9px}
+ .ucp.anim-only .um-copy{padding:8px 12px 11px}
  .um-shell .um-buttons{padding:4px 8px 6px}
 }
 @container ucview (max-width:1049px){
